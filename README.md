@@ -1,7 +1,5 @@
-<<<<<<< HEAD
 # CineSeat-SeatBookingPlatform-
 Theatre Seat Booking System
-=======
 # CineSeat
 
 CineSeat is a theatre seat booking application scaffolded with FastAPI, SQLite,
@@ -59,4 +57,3 @@ Run tests with:
 ```powershell
 python -m pytest
 ```
->>>>>>> f89d5f5 (Add seat data validation and issue detection)
