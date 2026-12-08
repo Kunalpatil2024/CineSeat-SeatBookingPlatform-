@@ -1,0 +1,16 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 2rem;
+  color: #1f2937;
+  background: #f8fafc;
+}
+
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+}
