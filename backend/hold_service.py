@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 
 from backend.models import Hold, Seat
 from backend.seat_service import get_valid_seats
+from backend.validation import EXPECTED_ROWS, EXPECTED_SEAT_COUNT
 
 HOLD_DURATION = timedelta(seconds=120)
 _SEAT_ID_PATTERN = re.compile(r"^[A-Z][1-9][0-9]*$")
+_TAKEN_STATUSES = frozenset({"HOLD", "SOLD", "HELD", "BOOKED"})
 
 
 class HoldServiceError(Exception):
@@ -105,7 +107,10 @@ def create_hold(
             "invalid_seat_count",
             "A hold must contain between 1 and 4 seats.",
         )
-    if any(not isinstance(seat_id, str) or not _SEAT_ID_PATTERN.fullmatch(seat_id) for seat_id in seat_ids):
+    if any(
+        not isinstance(seat_id, str) or not _SEAT_ID_PATTERN.fullmatch(seat_id)
+        for seat_id in seat_ids
+    ):
         raise HoldServiceError(
             400,
             "invalid_seat_id",
@@ -116,9 +121,10 @@ def create_hold(
             400, "duplicate_seat_id", "A seat can appear only once in a hold."
         )
 
-    current_time = _as_utc(now) if now is not None else utc_now()
+    requested_time = _as_utc(now) if now is not None else None
+    expire_stale_holds(session, requested_time)
+    current_time = requested_time or utc_now()
     expires_at = current_time + HOLD_DURATION
-    expire_stale_holds(session, current_time)
 
     hold_id = str(uuid.uuid4())
     with session.begin():
@@ -143,6 +149,53 @@ def create_hold(
                 "seats_unavailable",
                 "One or more requested seats are missing or unavailable.",
             )
+
+        requested_rows = {seat_id[0] for seat_id in seat_ids}
+        for row_name in requested_rows:
+            row_seats = list(
+                session.scalars(
+                    select(Seat)
+                    .where(Seat.row == row_name)
+                    .order_by(Seat.seat_number)
+                )
+            )
+            expected_numbers = set(range(1, EXPECTED_SEAT_COUNT + 1))
+            if (
+                row_name not in EXPECTED_ROWS
+                or {seat.seat_number for seat in row_seats} != expected_numbers
+                or any(
+                    seat.id != f"{row_name}{seat.seat_number}"
+                    or seat.status not in {"AVAILABLE", *_TAKEN_STATUSES}
+                    for seat in row_seats
+                )
+            ):
+                raise HoldServiceError(
+                    400,
+                    "incomplete_row",
+                    f"Cannot hold seats because row {row_name} is incomplete or invalid.",
+                )
+
+            after_statuses = {
+                seat.seat_number: seat.status for seat in row_seats
+            }
+            before_statuses = {
+                seat.seat_number: (
+                    "AVAILABLE" if seat.hold_id == hold_id else seat.status
+                )
+                for seat in row_seats
+            }
+            previously_lonely = _lonely_seat_numbers(before_statuses)
+            now_lonely = _lonely_seat_numbers(after_statuses)
+            newly_lonely = sorted(now_lonely - previously_lonely)
+            if newly_lonely:
+                seat_names = ", ".join(
+                    f"{row_name}{seat_number}" for seat_number in newly_lonely
+                )
+                raise HoldServiceError(
+                    400,
+                    "lonely_seat_created",
+                    f"This hold would create lonely seat(s): {seat_names}.",
+                )
 
     return CreatedHold(hold_id=hold_id, expires_at=expires_at)
 
@@ -220,7 +273,9 @@ def cancel_hold(
             return
         if hold.status != "ACTIVE":
             raise HoldServiceError(
-                409, "hold_not_active", "A confirmed booking cannot be cancelled as a hold."
+                409,
+                "hold_not_active",
+                "A confirmed booking cannot be cancelled as a hold.",
             )
 
         if _as_utc(hold.expires_at) <= current_time:
@@ -228,8 +283,8 @@ def cancel_hold(
             hold.status = "EXPIRED"
             expired_during_cancellation = True
         else:
-            result = _release_hold_seats(session, hold.id, "AVAILABLE")
-            if result.rowcount != hold.seat_count:
+            released_count = _release_hold_seats(session, hold.id, "AVAILABLE")
+            if released_count != hold.seat_count:
                 raise HoldServiceError(
                     409,
                     "hold_seats_unavailable",
@@ -241,9 +296,39 @@ def cancel_hold(
         raise HoldServiceError(410, "hold_expired", "This hold has expired.")
 
 
-def _release_hold_seats(session: Session, hold_id: str, status: str):
-    return session.execute(
+def _release_hold_seats(session: Session, hold_id: str, status: str) -> int:
+    result = session.execute(
         update(Seat)
         .where(Seat.hold_id == hold_id, Seat.status == "HOLD")
         .values(status=status, hold_id=None)
     )
+    return result.rowcount or 0
+
+
+def _lonely_seat_numbers(statuses: dict[int, str]) -> set[int]:
+    lonely: set[int] = set()
+    for seat_number, status in statuses.items():
+        if status != "AVAILABLE":
+            continue
+        left_taken = (
+            seat_number > 1
+            and statuses[seat_number - 1] in _TAKEN_STATUSES
+        )
+        right_taken = (
+            seat_number < EXPECTED_SEAT_COUNT
+            and statuses[seat_number + 1] in _TAKEN_STATUSES
+        )
+        if (
+            (seat_number == 1 and right_taken)
+            or (
+                seat_number == EXPECTED_SEAT_COUNT
+                and left_taken
+            )
+            or (
+                1 < seat_number < EXPECTED_SEAT_COUNT
+                and left_taken
+                and right_taken
+            )
+        ):
+            lonely.add(seat_number)
+    return lonely
