@@ -76,6 +76,12 @@ lonely available seat; a lonely seat that already existed does not block an
 unrelated request. Expiration is checked in UTC on each operation, and expired
 seats are released transactionally.
 
+Concurrent hold requests claim seats with a conditional database update inside
+a transaction. Only seats still marked `AVAILABLE` can be claimed; if any
+requested seat was claimed first, the transaction rolls back and the API
+returns HTTP 409. Requests for distinct seats can both succeed. The concurrency
+tests cover both outcomes, as well as expired-hold release and seat reuse.
+
 The browser displays four rows of eight positions. Only seats returned as valid
 by the API can be selected; absent or malformed positions are shown as broken
 and cannot be booked. A browser-generated `X-User-Id` is saved in local storage
