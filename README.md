@@ -16,11 +16,14 @@ implemented yet.
   and session factory.
 - `backend/models.py` is the location for SQLAlchemy model definitions.
 - `backend/routes.py` is the API route registration point.
-- `backend/seat_service.py` is reserved for seat-related application logic.
+- `backend/seat_service.py` loads the original seat layout and rejects seats
+  that are missing, invalid, or not available before returning bookable seat
+  details.
 - `backend/hold_service.py` is reserved for seat-hold application logic.
-- `backend/validation.py` is reserved for shared request and domain validation.
-- `backend/seats.json` is an empty placeholder for seat-layout data; its schema
-  and contents have not been assumed.
+- `backend/validation.py` validates seat identifiers, layout, prices, and
+  statuses without modifying the source dataset; every finding is logged.
+- `backend/seats.json` is the original seat-layout dataset. See
+  [DATA_ISSUES.md](DATA_ISSUES.md) for detected issues and resolutions.
 
 ### Frontend
 
