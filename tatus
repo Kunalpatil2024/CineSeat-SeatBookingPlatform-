@@ -1,0 +1,48 @@
+[33mcommit 43e447ffe6ebfa97922aea54b65c41fdf2affa85[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author:     kunalpatil2024 <kunalpatil6227@gmail.com>
+AuthorDate: Wed Dec 9 16:46:47 2026 +0530
+Commit:     kunalpatil2024 <kunalpatil6227@gmail.com>
+CommitDate: Wed Dec 9 16:46:47 2026 +0530
+
+    Implement responsive seat booking frontend
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+[33mcommit 92e087ce61cf8b307855bd66e3be3d7425df191e[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author:     kunalpatil2024 <kunalpatil6227@gmail.com>
+AuthorDate: Wed Dec 9 16:25:49 2026 +0530
+Commit:     kunalpatil2024 <kunalpatil6227@gmail.com>
+CommitDate: Wed Dec 9 16:25:49 2026 +0530
+
+    Add automated tests for booking rules
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+[33mcommit 71c108a9065f32947754fbe94bd5cde2a8ccef16[m
+Author:     kunalpatil2024 <kunalpatil6227@gmail.com>
+AuthorDate: Wed Dec 9 16:18:31 2026 +0530
+Commit:     kunalpatil2024 <kunalpatil6227@gmail.com>
+CommitDate: Wed Dec 9 16:18:31 2026 +0530
+
+    Add hold expiration and persistence
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+[33mcommit 6292afe04c59b1fa7130e4ca7607591e0970b990[m
+Author:     kunalpatil2024 <kunalpatil6227@gmail.com>
+AuthorDate: Wed Dec 9 16:15:37 2026 +0530
+Commit:     kunalpatil2024 <kunalpatil6227@gmail.com>
+CommitDate: Wed Dec 9 16:15:37 2026 +0530
+
+    Implement lonely seat prevention
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+[33mcommit e6b11be58f190caa57b68e66bb41b4c5e8cced3b[m
+Author:     kunalpatil2024 <kunalpatil6227@gmail.com>
+AuthorDate: Wed Dec 9 15:52:59 2026 +0530
+Commit:     kunalpatil2024 <kunalpatil6227@gmail.com>
+CommitDate: Wed Dec 9 15:52:59 2026 +0530
+
+    git add backend
+    git commit -m "Implement seat hold and booking REST APIs"
