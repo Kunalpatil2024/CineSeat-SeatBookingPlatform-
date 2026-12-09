@@ -2,10 +2,10 @@
 Theatre Seat Booking System
 # CineSeat
 
-CineSeat is a theatre seat booking application scaffolded with FastAPI, SQLite,
-SQLAlchemy, HTML, CSS, JavaScript, and pytest. The project is intentionally
-limited to its initial structure; booking and seat-hold business rules are not
-implemented yet.
+CineSeat is a theatre seat booking application built with FastAPI, SQLite,
+SQLAlchemy, HTML, CSS, JavaScript, and pytest. The API validates the original
+seat layout, maintains its valid inventory in SQLite, and supports temporary
+holds, confirmation, and cancellation.
 
 ## Project layout
 
@@ -14,12 +14,13 @@ implemented yet.
 - `backend/main.py` creates the FastAPI application and mounts the API router.
 - `backend/database.py` configures the SQLite engine, SQLAlchemy model base,
   and session factory.
-- `backend/models.py` is the location for SQLAlchemy model definitions.
-- `backend/routes.py` is the API route registration point.
+- `backend/models.py` defines the persisted seat and hold records.
+- `backend/routes.py` exposes the seat and hold REST APIs.
 - `backend/seat_service.py` loads the original seat layout and rejects seats
   that are missing, invalid, or not available before returning bookable seat
   details.
-- `backend/hold_service.py` is reserved for seat-hold application logic.
+- `backend/hold_service.py` transactionally creates, expires, confirms, and
+  cancels seat holds.
 - `backend/validation.py` validates seat identifiers, layout, prices, and
   statuses without modifying the source dataset; every finding is logged.
 - `backend/seats.json` is the original seat-layout dataset. See
@@ -33,7 +34,7 @@ implemented yet.
 
 ### Supporting files and directories
 
-- `tests/` is reserved for pytest tests as behavior is introduced.
+- `tests/` contains pytest coverage for seat validation and the REST APIs.
 - `scripts/` is reserved for small project-support scripts when needed.
 - `README.md` documents the project structure and local run instructions.
 - `DECISIONS.md` records initial architecture decisions.
@@ -54,6 +55,26 @@ python -m uvicorn backend.main:app --reload
 The API is available at `http://127.0.0.1:8000`; interactive API documentation
 is available at `http://127.0.0.1:8000/docs`. The frontend is a static starting
 page and is not yet wired to the API.
+
+Every API request requires an `X-User-Id` header.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/seats` | Returns validated seats and their current database states. |
+| `POST` | `/holds` | Creates a hold for 1-4 available `seatIds`, expiring in 120 seconds. |
+| `POST` | `/holds/{holdId}/confirm` | Confirms the caller's active hold and marks its seats sold. |
+| `DELETE` | `/holds/{holdId}` | Cancels the caller's active hold and returns HTTP 204. |
+
+On first startup, only seats that pass source-data validation are seeded into an
+empty SQLite database. Well-formed but unknown or unavailable seat IDs receive
+HTTP 409; malformed requests or IDs receive HTTP 400. Hold ownership
+violations receive HTTP 403, and expired holds receive HTTP 410.
+
+Hold creation validates the complete affected row before committing any seat
+changes. A request is rejected if its simulated holds would create a newly
+lonely available seat; a lonely seat that already existed does not block an
+unrelated request. Expiration is checked in UTC on each operation, and expired
+seats are released transactionally.
 
 Run tests with:
 

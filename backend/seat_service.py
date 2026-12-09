@@ -109,21 +109,25 @@ def get_valid_seats(
             expected_seat_count=expected_seat_count,
         )
     )
-    return tuple(
-        ValidatedSeat(
-            seat_id=seat.seat_id,
-            row=seat.row,
-            seat_number=seat.seat_number,
-            price=seat.normalized_price,
-            status=seat.normalized_status,
-        )
-        for seat in report.seats
+    validated: list[ValidatedSeat] = []
+    for seat in report.seats:
         if (
-            seat.valid
-            and isinstance(seat.seat_id, str)
-            and isinstance(seat.row, str)
-            and isinstance(seat.seat_number, int)
-            and isinstance(seat.normalized_price, Decimal)
-            and seat.normalized_status in {"AVAILABLE", "SOLD", "HOLD"}
+            not seat.valid
+            or not isinstance(seat.seat_id, str)
+            or not isinstance(seat.row, str)
+            or not isinstance(seat.seat_number, int)
+            or not isinstance(seat.normalized_price, Decimal)
+            or not isinstance(seat.normalized_status, str)
+            or seat.normalized_status not in {"AVAILABLE", "SOLD", "HOLD"}
+        ):
+            continue
+        validated.append(
+            ValidatedSeat(
+                seat_id=seat.seat_id,
+                row=seat.row,
+                seat_number=seat.seat_number,
+                price=seat.normalized_price,
+                status=seat.normalized_status,
+            )
         )
-    )
+    return tuple(validated)

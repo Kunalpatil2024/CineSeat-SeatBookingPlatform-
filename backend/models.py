@@ -5,7 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
@@ -15,6 +23,11 @@ class Seat(Base):
     __tablename__ = "seats"
     __table_args__ = (
         UniqueConstraint("row", "seat_number", name="uq_seat_row_number"),
+        CheckConstraint("seat_number > 0", name="ck_seat_positive_number"),
+        CheckConstraint("price >= 0", name="ck_seat_nonnegative_price"),
+        CheckConstraint(
+            "status IN ('AVAILABLE', 'HOLD', 'SOLD')", name="ck_seat_status"
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(8), primary_key=True)
@@ -29,9 +42,18 @@ class Seat(Base):
 
 class Hold(Base):
     __tablename__ = "holds"
+    __table_args__ = (
+        CheckConstraint("seat_count BETWEEN 1 AND 4", name="ck_hold_seat_count"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'CONFIRMED', 'CANCELLED', 'EXPIRED')",
+            name="ck_hold_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     seat_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

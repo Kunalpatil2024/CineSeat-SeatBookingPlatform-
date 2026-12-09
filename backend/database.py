@@ -1,8 +1,10 @@
 """SQLite engine, ORM base, and session factory configuration."""
 
+from collections.abc import Iterator
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = "sqlite:///./cineseat.db"
 
@@ -17,7 +19,7 @@ class Base(DeclarativeBase):
     """Base class for SQLAlchemy models."""
 
 
-def get_db():
+def get_db() -> Iterator[Session]:
     """Provide one database session per request."""
     session = SessionLocal()
     try:

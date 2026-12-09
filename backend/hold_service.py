@@ -65,26 +65,29 @@ def seed_seats(session: Session) -> None:
 def expire_stale_holds(session: Session, now: datetime | None = None) -> None:
     """Release every active hold whose 120-second window has elapsed."""
     current_time = _as_utc(now) if now is not None else utc_now()
-    expired_ids = list(
-        session.scalars(
-            select(Hold.id).where(
+    with session.begin():
+        session.execute(
+            update(Hold)
+            .where(
                 Hold.status == "ACTIVE",
                 Hold.expires_at <= current_time,
             )
-        )
-    )
-    if expired_ids:
-        session.execute(
-            update(Seat)
-            .where(Seat.hold_id.in_(expired_ids), Seat.status == "HOLD")
-            .values(status="AVAILABLE", hold_id=None)
-        )
-        session.execute(
-            update(Hold)
-            .where(Hold.id.in_(expired_ids), Hold.status == "ACTIVE")
             .values(status="EXPIRED")
         )
-    session.commit()
+        expired_ids = list(
+            session.scalars(
+                select(Hold.id).where(
+                    Hold.status == "EXPIRED",
+                    Hold.expires_at <= current_time,
+                )
+            )
+        )
+        if expired_ids:
+            session.execute(
+                update(Seat)
+                .where(Seat.hold_id.in_(expired_ids), Seat.status == "HOLD")
+                .values(status="AVAILABLE", hold_id=None)
+            )
 
 
 def list_seats(session: Session) -> list[Seat]:
@@ -207,12 +210,13 @@ def confirm_hold(
     *,
     now: datetime | None = None,
 ) -> None:
-    current_time = _as_utc(now) if now is not None else utc_now()
-    expire_stale_holds(session, current_time)
+    requested_time = _as_utc(now) if now is not None else None
+    expire_stale_holds(session, requested_time)
     expired_during_confirmation = False
 
     with session.begin():
-        hold = session.get(Hold, hold_id)
+        _lock_hold_for_update(session, hold_id)
+        hold = session.scalar(select(Hold).where(Hold.id == hold_id))
         if hold is None:
             raise HoldServiceError(404, "hold_not_found", "Hold was not found.")
         if hold.user_id != user_id:
@@ -226,7 +230,8 @@ def confirm_hold(
                 409, "hold_not_active", "This hold is no longer active."
             )
 
-        if _as_utc(hold.expires_at) <= current_time:
+        decision_time = requested_time or utc_now()
+        if _as_utc(hold.expires_at) <= decision_time:
             _release_hold_seats(session, hold.id, "AVAILABLE")
             hold.status = "EXPIRED"
             expired_during_confirmation = True
@@ -255,12 +260,13 @@ def cancel_hold(
     *,
     now: datetime | None = None,
 ) -> None:
-    current_time = _as_utc(now) if now is not None else utc_now()
-    expire_stale_holds(session, current_time)
+    requested_time = _as_utc(now) if now is not None else None
+    expire_stale_holds(session, requested_time)
     expired_during_cancellation = False
 
     with session.begin():
-        hold = session.get(Hold, hold_id)
+        _lock_hold_for_update(session, hold_id)
+        hold = session.scalar(select(Hold).where(Hold.id == hold_id))
         if hold is None:
             raise HoldServiceError(404, "hold_not_found", "Hold was not found.")
         if hold.user_id != user_id:
@@ -278,7 +284,8 @@ def cancel_hold(
                 "A confirmed booking cannot be cancelled as a hold.",
             )
 
-        if _as_utc(hold.expires_at) <= current_time:
+        decision_time = requested_time or utc_now()
+        if _as_utc(hold.expires_at) <= decision_time:
             _release_hold_seats(session, hold.id, "AVAILABLE")
             hold.status = "EXPIRED"
             expired_during_cancellation = True
@@ -303,6 +310,15 @@ def _release_hold_seats(session: Session, hold_id: str, status: str) -> int:
         .values(status=status, hold_id=None)
     )
     return result.rowcount or 0
+
+
+def _lock_hold_for_update(session: Session, hold_id: str) -> None:
+    session.execute(
+        update(Hold)
+        .where(Hold.id == hold_id, Hold.status == "ACTIVE")
+        .values(status=Hold.status)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def _lonely_seat_numbers(statuses: dict[int, str]) -> set[int]:
