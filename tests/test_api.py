@@ -85,6 +85,19 @@ def test_get_seats_lists_only_valid_database_seats(api):
     assert client.get("/seats").status_code == 400
 
 
+def test_invalid_source_row_cannot_be_held(api):
+    client, _ = api
+
+    response = client.post(
+        "/holds",
+        headers=_headers(),
+        json={"seatIds": ["B1"]},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "incomplete_row"
+
+
 def test_post_hold_uses_exact_120_second_expiration_and_conflicts(
     complete_api, monkeypatch
 ):
@@ -159,6 +172,27 @@ def test_post_hold_rejects_bad_requests_and_unavailable_seats(complete_api):
     assert invalid_json.status_code == 400
 
 
+def test_api_rejects_new_lonely_seat_and_identifies_it(complete_api):
+    client, sessions = complete_api
+    with sessions() as session:
+        seat = session.get(Seat, "B1")
+        seat.status = "SOLD"
+        session.commit()
+
+    response = client.post(
+        "/holds",
+        headers=_headers(),
+        json={"seatIds": ["B3"]},
+    )
+
+    assert response.status_code == 400
+    error = response.json()["detail"]
+    assert error["code"] == "lonely_seat_created"
+    assert "B2" in error["message"]
+    states = client.get("/seats", headers=_headers()).json()["seats"]
+    assert next(seat for seat in states if seat["id"] == "B3")["status"] == "AVAILABLE"
+
+
 def test_confirm_books_hold_and_enforces_owner_and_expiration(complete_api):
     client, sessions = complete_api
     hold_response = client.post(
@@ -210,9 +244,16 @@ def test_delete_hold_returns_204_and_releases_seats(complete_api):
     assert deleted.content == b""
     states = client.get("/seats", headers=_headers()).json()["seats"]
     assert [seat["status"] for seat in states[:2]] == ["AVAILABLE", "AVAILABLE"]
+    active_hold = client.post(
+        "/holds", headers=_headers(), json={"seatIds": ["B5"]}
+    )
+    active_hold_id = active_hold.json()["holdId"]
     assert client.delete(
-        f"/holds/{hold_id}", headers=_headers("another-user")
+        f"/holds/{active_hold_id}", headers=_headers("another-user")
     ).status_code == 403
+    assert client.delete(
+        f"/holds/{active_hold_id}", headers=_headers()
+    ).status_code == 204
 
     expired_response = client.post(
         "/holds", headers=_headers(), json={"seatIds": ["B5"]}

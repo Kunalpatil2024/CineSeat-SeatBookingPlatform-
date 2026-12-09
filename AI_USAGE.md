@@ -1,6 +1,7 @@
 # AI usage
 
-AI assistance was used to create the initial project scaffold and its
-documentation. No booking or seat-hold business logic, production seat data,
-or database models were generated. Review and validate future AI-assisted
-changes before relying on them.
+AI assistance was used for the initial project scaffold and documentation, and
+later to implement seat-data validation, SQLite-backed seat/hold APIs, lonely
+seat prevention, hold expiration, persistence, and automated tests. The
+original seat dataset was preserved. Review and validate AI-assisted changes
+before relying on them.
