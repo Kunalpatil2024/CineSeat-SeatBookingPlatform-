@@ -28,9 +28,9 @@ holds, confirmation, and cancellation.
 
 ### Frontend
 
-- `frontend/index.html` provides the initial application page.
-- `frontend/style.css` contains the starting page styles.
-- `frontend/app.js` is the entry point for future browser-side interaction.
+- `frontend/index.html` provides the seat selection and booking interface.
+- `frontend/style.css` contains responsive theatre and booking styles.
+- `frontend/app.js` renders the seat map and integrates the hold lifecycle.
 
 ### Supporting files and directories
 
@@ -52,9 +52,9 @@ python -m pip install -r requirements.txt
 python -m uvicorn backend.main:app --reload
 ```
 
-The API is available at `http://127.0.0.1:8000`; interactive API documentation
-is available at `http://127.0.0.1:8000/docs`. The frontend is a static starting
-page and is not yet wired to the API.
+The application is available at `http://127.0.0.1:8000`; interactive API
+documentation is available at `http://127.0.0.1:8000/docs`. The frontend is
+served by the FastAPI application so browser requests use the same origin.
 
 Every API request requires an `X-User-Id` header.
 
@@ -75,6 +75,13 @@ changes. A request is rejected if its simulated holds would create a newly
 lonely available seat; a lonely seat that already existed does not block an
 unrelated request. Expiration is checked in UTC on each operation, and expired
 seats are released transactionally.
+
+The browser displays four rows of eight positions. Only seats returned as valid
+by the API can be selected; absent or malformed positions are shown as broken
+and cannot be booked. A browser-generated `X-User-Id` is saved in local storage
+and reused for seat, hold, confirmation, and cancellation requests. Seat
+availability refreshes every 2.5 seconds, and an active hold shows its expiry
+countdown.
 
 Run tests with:
 

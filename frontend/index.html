@@ -3,14 +3,99 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CineSeat</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="app.js" defer></script>
+    <meta name="theme-color" content="#f5f7fb">
+    <title>Choose your seats · CineSeat</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>CineSeat</h1>
-      <p>Theatre seat booking will be available here.</p>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="CineSeat home">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span>CineSeat</span>
+      </a>
+      <span class="topbar-note">Your next movie night starts here</span>
+    </header>
+
+    <main class="page-shell">
+      <section class="page-heading" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">BOOK YOUR EXPERIENCE</p>
+          <h1 id="page-title">Choose your seats</h1>
+          <p class="subheading">Pick the perfect spot. Your seats are held for two minutes.</p>
+        </div>
+        <div class="step-badge"><span>1</span> Seat selection</div>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <div class="booking-layout">
+        <section class="theatre-card" aria-labelledby="theatre-title">
+          <div class="theatre-card-heading">
+            <div>
+              <p class="eyebrow">SCREENING ROOM</p>
+              <h2 id="theatre-title">Theatre seating</h2>
+            </div>
+            <span class="room-label">4 rows <span aria-hidden="true">·</span> 8 seats</span>
+          </div>
+
+          <div class="screen-wrap" aria-label="Screen is at the front of the theatre">
+            <div class="screen"></div>
+            <span>SCREEN</span>
+          </div>
+
+          <div id="seat-grid" class="seat-grid" aria-label="Theatre seats"></div>
+
+          <div class="seat-legend" aria-label="Seat status legend">
+            <span><i class="legend-seat available" aria-hidden="true"></i>Available</span>
+            <span><i class="legend-seat selected" aria-hidden="true"></i>Selected</span>
+            <span><i class="legend-seat held" aria-hidden="true"></i>Held</span>
+            <span><i class="legend-seat booked" aria-hidden="true"></i>Booked</span>
+            <span><i class="legend-seat broken" aria-hidden="true"></i>Broken</span>
+          </div>
+          <p class="seat-hint">Select up to 4 available seats. Grey seats are unavailable or missing from the validated inventory.</p>
+        </section>
+
+        <aside class="booking-card" aria-labelledby="summary-title">
+          <div class="booking-card-heading">
+            <p class="eyebrow">YOUR BOOKING</p>
+            <h2 id="summary-title">Selection summary</h2>
+          </div>
+
+          <div class="selection-count">
+            <span>Selected seats</span>
+            <strong id="selection-count">0 / 4</strong>
+          </div>
+          <div id="selected-seats" class="selected-seats">
+            <p class="empty-selection">Your selected seats will appear here.</p>
+          </div>
+
+          <div class="total-row">
+            <span>Total</span>
+            <strong id="total-price">₹0.00</strong>
+          </div>
+
+          <div id="lonely-warning" class="inline-warning" role="status" hidden></div>
+
+          <button id="hold-button" class="button button-primary" type="button" disabled>
+            Hold selected seats
+          </button>
+
+          <section id="active-hold" class="active-hold" aria-live="polite" hidden>
+            <div class="hold-timer">
+              <span class="timer-icon" aria-hidden="true">◷</span>
+              <div><span class="timer-label">Time remaining</span><strong id="countdown">02:00</strong></div>
+            </div>
+            <p id="held-seats" class="held-seats"></p>
+            <button id="confirm-button" class="button button-primary" type="button">Confirm booking</button>
+            <button id="cancel-button" class="button button-secondary" type="button">Cancel hold</button>
+          </section>
+
+          <p class="secure-note"><span aria-hidden="true">●</span> Seats are not booked until you confirm.</p>
+        </aside>
+      </div>
+
+      <footer class="page-footer">Seat availability refreshes automatically every few seconds.</footer>
     </main>
   </body>
 </html>
