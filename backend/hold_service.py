@@ -1,1 +1,249 @@
-"""Seat-hold application operations; business logic is not implemented yet."""
+"""Transactional seat hold and booking operations."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from backend.models import Hold, Seat
+from backend.seat_service import get_valid_seats
+
+HOLD_DURATION = timedelta(seconds=120)
+_SEAT_ID_PATTERN = re.compile(r"^[A-Z][1-9][0-9]*$")
+
+
+class HoldServiceError(Exception):
+    def __init__(self, status_code: int, code: str, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+
+
+@dataclass(frozen=True)
+class CreatedHold:
+    hold_id: str
+    expires_at: datetime
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def seed_seats(session: Session) -> None:
+    """Populate an empty database from valid source records, without edits."""
+    has_seats = session.execute(select(Seat.id).limit(1)).first() is not None
+    session.rollback()
+    if has_seats:
+        return
+
+    for seat in get_valid_seats():
+        session.add(
+            Seat(
+                id=seat.seat_id,
+                row=seat.row,
+                seat_number=seat.seat_number,
+                price=seat.price,
+                status=seat.status,
+            )
+        )
+    session.commit()
+
+
+def expire_stale_holds(session: Session, now: datetime | None = None) -> None:
+    """Release every active hold whose 120-second window has elapsed."""
+    current_time = _as_utc(now) if now is not None else utc_now()
+    expired_ids = list(
+        session.scalars(
+            select(Hold.id).where(
+                Hold.status == "ACTIVE",
+                Hold.expires_at <= current_time,
+            )
+        )
+    )
+    if expired_ids:
+        session.execute(
+            update(Seat)
+            .where(Seat.hold_id.in_(expired_ids), Seat.status == "HOLD")
+            .values(status="AVAILABLE", hold_id=None)
+        )
+        session.execute(
+            update(Hold)
+            .where(Hold.id.in_(expired_ids), Hold.status == "ACTIVE")
+            .values(status="EXPIRED")
+        )
+    session.commit()
+
+
+def list_seats(session: Session) -> list[Seat]:
+    expire_stale_holds(session)
+    return list(
+        session.scalars(select(Seat).order_by(Seat.row, Seat.seat_number))
+    )
+
+
+def create_hold(
+    session: Session,
+    user_id: str,
+    seat_ids: list[str],
+    *,
+    now: datetime | None = None,
+) -> CreatedHold:
+    if not seat_ids or len(seat_ids) > 4:
+        raise HoldServiceError(
+            400,
+            "invalid_seat_count",
+            "A hold must contain between 1 and 4 seats.",
+        )
+    if any(not isinstance(seat_id, str) or not _SEAT_ID_PATTERN.fullmatch(seat_id) for seat_id in seat_ids):
+        raise HoldServiceError(
+            400,
+            "invalid_seat_id",
+            "Each seat ID must be an uppercase row letter followed by a positive number.",
+        )
+    if len(set(seat_ids)) != len(seat_ids):
+        raise HoldServiceError(
+            400, "duplicate_seat_id", "A seat can appear only once in a hold."
+        )
+
+    current_time = _as_utc(now) if now is not None else utc_now()
+    expires_at = current_time + HOLD_DURATION
+    expire_stale_holds(session, current_time)
+
+    hold_id = str(uuid.uuid4())
+    with session.begin():
+        session.add(
+            Hold(
+                id=hold_id,
+                user_id=user_id,
+                status="ACTIVE",
+                seat_count=len(seat_ids),
+                expires_at=expires_at,
+            )
+        )
+        session.flush()
+        result = session.execute(
+            update(Seat)
+            .where(Seat.id.in_(seat_ids), Seat.status == "AVAILABLE")
+            .values(status="HOLD", hold_id=hold_id)
+        )
+        if result.rowcount != len(seat_ids):
+            raise HoldServiceError(
+                409,
+                "seats_unavailable",
+                "One or more requested seats are missing or unavailable.",
+            )
+
+    return CreatedHold(hold_id=hold_id, expires_at=expires_at)
+
+
+def confirm_hold(
+    session: Session,
+    hold_id: str,
+    user_id: str,
+    *,
+    now: datetime | None = None,
+) -> None:
+    current_time = _as_utc(now) if now is not None else utc_now()
+    expire_stale_holds(session, current_time)
+    expired_during_confirmation = False
+
+    with session.begin():
+        hold = session.get(Hold, hold_id)
+        if hold is None:
+            raise HoldServiceError(404, "hold_not_found", "Hold was not found.")
+        if hold.user_id != user_id:
+            raise HoldServiceError(
+                403, "hold_forbidden", "This hold belongs to another user."
+            )
+        if hold.status == "EXPIRED":
+            raise HoldServiceError(410, "hold_expired", "This hold has expired.")
+        if hold.status != "ACTIVE":
+            raise HoldServiceError(
+                409, "hold_not_active", "This hold is no longer active."
+            )
+
+        if _as_utc(hold.expires_at) <= current_time:
+            _release_hold_seats(session, hold.id, "AVAILABLE")
+            hold.status = "EXPIRED"
+            expired_during_confirmation = True
+        else:
+            result = session.execute(
+                update(Seat)
+                .where(Seat.hold_id == hold.id, Seat.status == "HOLD")
+                .values(status="SOLD", hold_id=None)
+            )
+            if result.rowcount != hold.seat_count:
+                raise HoldServiceError(
+                    409,
+                    "hold_seats_unavailable",
+                    "The seats for this hold are no longer available.",
+                )
+            hold.status = "CONFIRMED"
+
+    if expired_during_confirmation:
+        raise HoldServiceError(410, "hold_expired", "This hold has expired.")
+
+
+def cancel_hold(
+    session: Session,
+    hold_id: str,
+    user_id: str,
+    *,
+    now: datetime | None = None,
+) -> None:
+    current_time = _as_utc(now) if now is not None else utc_now()
+    expire_stale_holds(session, current_time)
+    expired_during_cancellation = False
+
+    with session.begin():
+        hold = session.get(Hold, hold_id)
+        if hold is None:
+            raise HoldServiceError(404, "hold_not_found", "Hold was not found.")
+        if hold.user_id != user_id:
+            raise HoldServiceError(
+                403, "hold_forbidden", "This hold belongs to another user."
+            )
+        if hold.status == "EXPIRED":
+            raise HoldServiceError(410, "hold_expired", "This hold has expired.")
+        if hold.status == "CANCELLED":
+            return
+        if hold.status != "ACTIVE":
+            raise HoldServiceError(
+                409, "hold_not_active", "A confirmed booking cannot be cancelled as a hold."
+            )
+
+        if _as_utc(hold.expires_at) <= current_time:
+            _release_hold_seats(session, hold.id, "AVAILABLE")
+            hold.status = "EXPIRED"
+            expired_during_cancellation = True
+        else:
+            result = _release_hold_seats(session, hold.id, "AVAILABLE")
+            if result.rowcount != hold.seat_count:
+                raise HoldServiceError(
+                    409,
+                    "hold_seats_unavailable",
+                    "The seats for this hold are no longer held.",
+                )
+            hold.status = "CANCELLED"
+
+    if expired_during_cancellation:
+        raise HoldServiceError(410, "hold_expired", "This hold has expired.")
+
+
+def _release_hold_seats(session: Session, hold_id: str, status: str):
+    return session.execute(
+        update(Seat)
+        .where(Seat.hold_id == hold_id, Seat.status == "HOLD")
+        .values(status=status, hold_id=None)
+    )

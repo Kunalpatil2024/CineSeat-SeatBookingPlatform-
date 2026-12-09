@@ -24,7 +24,7 @@ class SeatUnavailableError(LookupError):
 
 
 @dataclass(frozen=True)
-class BookableSeat:
+class ValidatedSeat:
     seat_id: str
     row: str
     seat_number: int
@@ -64,7 +64,7 @@ def get_bookable_seat(
     data: object | None = None,
     expected_rows: tuple[str, ...] = EXPECTED_ROWS,
     expected_seat_count: int = EXPECTED_SEAT_COUNT,
-) -> BookableSeat:
+) -> ValidatedSeat:
     """Return one verified available seat or reject the request.
 
     Supplying ``data`` is intended for callers that already loaded a layout
@@ -73,6 +73,30 @@ def get_bookable_seat(
     if not isinstance(seat_id, str):
         raise SeatUnavailableError("Seat is unavailable.")
 
+    seat = next(
+        (
+            seat
+            for seat in get_valid_seats(
+                data=data,
+                expected_rows=expected_rows,
+                expected_seat_count=expected_seat_count,
+            )
+            if seat.seat_id == seat_id and seat.status == "AVAILABLE"
+        ),
+        None,
+    )
+    if seat is None:
+        raise SeatUnavailableError("Seat is unavailable.")
+    return seat
+
+
+def get_valid_seats(
+    *,
+    data: object | None = None,
+    expected_rows: tuple[str, ...] = EXPECTED_ROWS,
+    expected_seat_count: int = EXPECTED_SEAT_COUNT,
+) -> tuple[ValidatedSeat, ...]:
+    """Return sanitized valid seats, including SOLD and held seats."""
     report = (
         load_seat_layout(
             expected_rows=expected_rows,
@@ -85,20 +109,21 @@ def get_bookable_seat(
             expected_seat_count=expected_seat_count,
         )
     )
-    for seat in report.seats:
+    return tuple(
+        ValidatedSeat(
+            seat_id=seat.seat_id,
+            row=seat.row,
+            seat_number=seat.seat_number,
+            price=seat.normalized_price,
+            status=seat.normalized_status,
+        )
+        for seat in report.seats
         if (
-            seat.seat_id == seat_id
-            and seat.bookable
+            seat.valid
+            and isinstance(seat.seat_id, str)
             and isinstance(seat.row, str)
             and isinstance(seat.seat_number, int)
             and isinstance(seat.normalized_price, Decimal)
-            and seat.normalized_status == "AVAILABLE"
-        ):
-            return BookableSeat(
-                seat_id=seat_id,
-                row=seat.row,
-                seat_number=seat.seat_number,
-                price=seat.normalized_price,
-                status=seat.normalized_status,
-            )
-    raise SeatUnavailableError("Seat is unavailable.")
+            and seat.normalized_status in {"AVAILABLE", "SOLD", "HOLD"}
+        )
+    )
