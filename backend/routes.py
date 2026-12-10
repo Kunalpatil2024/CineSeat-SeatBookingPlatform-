@@ -49,6 +49,7 @@ def get_user_id(
         _raise_authentication_required()
     if session.get(User, user_id) is None:
         _raise_authentication_required()
+    session.rollback()
     return user_id
 
 

@@ -89,7 +89,7 @@ def _headers(user_id="user-1"):
     }
 
 
-def test_authentication_registers_and_logs_in_with_hashed_password(complete_api,):
+def test_authentication_registers_and_logs_in_with_hashed_password(complete_api):
     client, sessions = complete_api
     credentials = {"email": "Cinema.User@example.com", "password": "correct horse battery"}
 

@@ -54,6 +54,7 @@ dependencies, and run the API:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+$env:CINESEAT_AUTH_SECRET = (python -c "import secrets; print(secrets.token_urlsafe(48))")
 python -m uvicorn backend.main:app --reload
 ```
 
