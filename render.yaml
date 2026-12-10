@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: cineseat-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: CINESEAT_AUTH_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        value: sqlite:////var/data/cineseat.db
+    disk:
+      name: cineseat-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -4,7 +4,7 @@ const ROWS = ["A", "B", "C", "D"];
 const SEATS_PER_ROW = 8;
 const MAX_SELECTION = 4;
 const REFRESH_INTERVAL_MS = 2500;
-const USER_ID_STORAGE_KEY = "cineseat.userId";
+const ACCESS_TOKEN_STORAGE_KEY = "cineseat.accessToken";
 const TAKEN_STATUSES = new Set(["BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
 const VALID_API_STATUSES = new Set(["AVAILABLE", "BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
 const currency = new Intl.NumberFormat("en-IN", {
@@ -25,6 +25,14 @@ const cancelButton = document.querySelector("#cancel-button");
 const countdownElement = document.querySelector("#countdown");
 const heldSeatsElement = document.querySelector("#held-seats");
 const lonelyWarning = document.querySelector("#lonely-warning");
+const authPanel = document.querySelector("#auth-panel");
+const authForm = document.querySelector("#auth-form");
+const authEmail = document.querySelector("#auth-email");
+const authPassword = document.querySelector("#auth-password");
+const loginButton = document.querySelector("#login-button");
+const registerButton = document.querySelector("#register-button");
+const logoutButton = document.querySelector("#logout-button");
+const bookingLayout = document.querySelector("#booking-layout");
 
 const inventory = new Map();
 for (const row of ROWS) {
@@ -38,6 +46,7 @@ let selectedSeatIds = [];
 let activeHold = null;
 let requestInProgress = false;
 let refreshTimer = null;
+let accessToken = sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -45,27 +54,6 @@ class ApiError extends Error {
     this.status = status;
     this.code = code;
   }
-}
-
-function getUserId() {
-  let userId = localStorage.getItem(USER_ID_STORAGE_KEY);
-  if (!userId) {
-    const randomId = typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : Array.from(crypto.getRandomValues(new Uint8Array(16)))
-        .map((value) => value.toString(16).padStart(2, "0"))
-        .join("");
-    userId = `web-${randomId}`;
-    localStorage.setItem(USER_ID_STORAGE_KEY, userId);
-  }
-  return userId;
-}
-
-let userId;
-try {
-  userId = getUserId();
-} catch (error) {
-  showNotice("This browser could not store your booking identity. Enable local storage and reload to continue.", "error");
 }
 
 function showNotice(message, type = "info") {
@@ -164,16 +152,21 @@ function apiErrorMessage(status, serverMessage) {
     messages[status] || `The request failed with HTTP ${status}.`;
 }
 
-async function apiRequest(path, options = {}) {
-  if (!userId) {
-    throw new Error("A browser booking identity is unavailable. Enable local storage and reload.");
-  }
+function setAuthenticated(value) {
+  authPanel.hidden = value;
+  bookingLayout.hidden = !value;
+  logoutButton.hidden = !value;
+}
+
+async function apiRequest(path, options = {}, requiresAuthentication = true) {
   let response;
   try {
     response = await fetch(path, {
       ...options,
       headers: {
-        "X-User-Id": userId,
+        ...(requiresAuthentication && accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : {}),
         ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...options.headers,
       },
@@ -192,12 +185,42 @@ async function apiRequest(path, options = {}) {
     }
   }
   if (!response.ok) {
+    if (response.status === 401 && requiresAuthentication) {
+      accessToken = null;
+      sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+      setAuthenticated(false);
+    }
     const detail = payload?.detail;
     const code = typeof detail === "object" && detail !== null ? detail.code : "";
     const message = typeof detail === "object" && detail !== null
       ? detail.message
       : typeof detail === "string" ? detail : "";
     throw new ApiError(response.status, code, apiErrorMessage(response.status, message));
+  }
+
+  async function authenticate(path, successMessage) {
+    const credentials = {
+      email: authEmail.value.trim(),
+      password: authPassword.value,
+    };
+    try {
+      const result = await apiRequest(path, {
+        method: "POST",
+        body: JSON.stringify(credentials),
+      }, false);
+      if (typeof result?.accessToken !== "string") {
+        throw new Error("The authentication service returned an invalid response.");
+      }
+      accessToken = result.accessToken;
+      sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
+      authPassword.value = "";
+      setAuthenticated(true);
+      showNotice(successMessage, "success");
+      await refreshSeats();
+      scheduleRefresh();
+    } catch (error) {
+      showNotice(error.message || "Authentication could not be completed.", "error");
+    }
   }
   return payload;
 }
@@ -212,6 +235,7 @@ async function refreshSeats() {
 }
 
 function scheduleRefresh() {
+  if (!accessToken) return;
   window.clearTimeout(refreshTimer);
   refreshTimer = window.setTimeout(async () => {
     await refreshSeats();
@@ -469,7 +493,26 @@ async function cancelHold() {
 holdButton.addEventListener("click", createHold);
 confirmButton.addEventListener("click", confirmHold);
 cancelButton.addEventListener("click", cancelHold);
+authForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  authenticate("/auth/login", "You are signed in and can book seats.");
+});
+registerButton.addEventListener("click", () => {
+  if (!authForm.reportValidity()) return;
+  authenticate("/auth/register", "Your account is ready and you are signed in.");
+});
+logoutButton.addEventListener("click", () => {
+  window.clearTimeout(refreshTimer);
+  refreshTimer = null;
+  accessToken = null;
+  sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+  activeHold = null;
+  selectedSeatIds = [];
+  setAuthenticated(false);
+  showNotice("You have signed out.", "info");
+});
 
+setAuthenticated(Boolean(accessToken));
 render();
-refreshSeats().finally(scheduleRefresh);
+if (accessToken) refreshSeats().finally(scheduleRefresh);
 window.setInterval(updateCountdown, 1000);

@@ -14,7 +14,10 @@
         <span class="brand-mark" aria-hidden="true">C</span>
         <span>CineSeat</span>
       </a>
-      <span class="topbar-note">Your next movie night starts here</span>
+      <div class="topbar-actions">
+        <span class="topbar-note">Your next movie night starts here</span>
+        <button id="logout-button" class="button button-secondary" type="button" hidden>Sign out</button>
+      </div>
     </header>
 
     <main class="page-shell">
@@ -29,7 +32,23 @@
 
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 
-      <div class="booking-layout">
+      <section id="auth-panel" class="auth-panel" aria-labelledby="auth-title">
+        <p class="eyebrow">YOUR ACCOUNT</p>
+        <h2 id="auth-title">Sign in to book</h2>
+        <p class="auth-help">New to CineSeat? Create an account with the same form.</p>
+        <form id="auth-form">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+          <label for="auth-password">Password</label>
+          <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="1024" required>
+          <div class="auth-actions">
+            <button id="login-button" class="button button-primary" type="submit">Sign in</button>
+            <button id="register-button" class="button button-secondary" type="button">Create account</button>
+          </div>
+        </form>
+      </section>
+
+      <div id="booking-layout" class="booking-layout" hidden>
         <section class="theatre-card" aria-labelledby="theatre-title">
           <div class="theatre-card-heading">
             <div>

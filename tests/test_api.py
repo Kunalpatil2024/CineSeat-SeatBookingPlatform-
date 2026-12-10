@@ -8,9 +8,15 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.database import create_tables, get_db
+from backend.auth import create_access_token
 from backend.hold_service import seed_seats
-from backend.models import Hold, Seat
+from backend.models import Hold, Seat, User
 from backend.routes import router
+
+
+@pytest.fixture(autouse=True)
+def auth_secret(monkeypatch):
+    monkeypatch.setenv("CINESEAT_AUTH_SECRET", "test-only-secret-with-at-least-32-bytes")
 
 
 def _create_test_api(seed_inventory):
@@ -25,6 +31,13 @@ def _create_test_api(seed_inventory):
     )
     with test_sessions() as session:
         seed_inventory(session)
+        session.add_all(
+            [
+                User(id=user_id, email=f"{user_id}@example.test", password_hash="unused")
+                for user_id in ("user-1", "user-2", "another-user")
+            ]
+        )
+        session.commit()
 
     app = FastAPI()
     app.include_router(router)
@@ -70,7 +83,57 @@ def complete_api():
 
 
 def _headers(user_id="user-1"):
-    return {"X-User-Id": user_id}
+    return {
+        "Authorization": f"Bearer {create_access_token(user_id)}",
+        "X-User-Id": "spoofed-user",
+    }
+
+
+def test_authentication_registers_and_logs_in_with_hashed_password(complete_api,):
+    client, sessions = complete_api
+    credentials = {"email": "Cinema.User@example.com", "password": "correct horse battery"}
+
+    registered = client.post("/auth/register", json=credentials)
+
+    assert registered.status_code == 201
+    assert registered.json()["tokenType"] == "bearer"
+    assert registered.json()["expiresIn"] == 3600
+    with sessions() as session:
+        user = session.query(User).filter_by(email="cinema.user@example.com").one()
+        assert user.password_hash.startswith("scrypt$")
+        assert credentials["password"] not in user.password_hash
+
+    logged_in = client.post(
+        "/auth/login",
+        json={"email": "CINEMA.USER@example.com", "password": credentials["password"]},
+    )
+    assert logged_in.status_code == 200
+    seats = client.get(
+        "/seats",
+        headers={"Authorization": f"Bearer {logged_in.json()['accessToken']}"},
+    )
+    assert seats.status_code == 200
+
+    assert client.post("/auth/register", json=credentials).status_code == 409
+    assert client.post(
+        "/auth/login",
+        json={"email": credentials["email"], "password": "incorrect password"},
+    ).status_code == 401
+
+
+def test_protected_routes_reject_missing_or_invalid_bearer_tokens(complete_api):
+    client, _ = complete_api
+
+    assert client.get("/seats", headers={"X-User-Id": "user-1"}).status_code == 401
+    assert client.post("/holds", json={"seatIds": ["B1"]}).status_code == 401
+    assert client.post(
+        "/holds/00000000-0000-0000-0000-000000000000/confirm",
+        headers={"Authorization": "Bearer invalid"},
+    ).status_code == 401
+    assert client.delete(
+        "/holds/00000000-0000-0000-0000-000000000000",
+        headers={"Authorization": "Bearer invalid"},
+    ).status_code == 401
 
 
 def test_get_seats_lists_only_valid_database_seats(api):
@@ -87,7 +150,7 @@ def test_get_seats_lists_only_valid_database_seats(api):
     ]
     assert next(seat for seat in seats if seat["id"] == "B6")["status"] == "BROKEN"
     assert next(seat for seat in seats if seat["id"] == "B8")["status"] == "SOLD"
-    assert client.get("/seats").status_code == 400
+    assert client.get("/seats").status_code == 401
 
 
 def test_valid_source_row_can_be_held(api):
@@ -150,7 +213,7 @@ def test_post_hold_rejects_bad_requests_and_unavailable_seats(complete_api):
         f"/holds/{four_seat_hold.json()['holdId']}", headers=_headers()
     ).status_code == 204
 
-    assert client.post("/holds", json={"seatIds": ["B1"]}).status_code == 400
+    assert client.post("/holds", json={"seatIds": ["B1"]}).status_code == 401
     assert client.post(
         "/holds", headers=_headers(), json={"seatIds": []}
     ).status_code == 400

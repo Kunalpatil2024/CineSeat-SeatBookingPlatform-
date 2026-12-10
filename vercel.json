@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "outputDirectory": "frontend",
+  "rewrites": [
+    {
+      "source": "/auth/:path*",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/auth/:path*"
+    },
+    {
+      "source": "/seats",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/seats"
+    },
+    {
+      "source": "/holds/:path*",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/holds/:path*"
+    }
+  ]
+}

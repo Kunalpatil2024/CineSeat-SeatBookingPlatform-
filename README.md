@@ -72,21 +72,16 @@ Run the automated tests from the project root:
 python -m pytest
 ```
 
-## API
-
-All endpoints require an `X-User-Id` header containing a non-empty value of at
-most 255 characters. The browser generates an ID and keeps it in local
-storage. This header identifies the hold owner; it is not an authentication
-mechanism.
+## Authentication and API
 
 ### `GET /seats`
 
 Returns validated persisted seats, ordered by row and seat number. This request
-also processes expired holds.
+also processes expired holds. Requires a valid bearer token.
 
 ```http
 GET /seats
-X-User-Id: web-example
+Authorization: Bearer <accessToken>
 ```
 
 ```json
@@ -100,16 +95,36 @@ X-User-Id: web-example
 Seat statuses are `AVAILABLE`, `BROKEN`, `HOLD`, or `SOLD`. `BROKEN` seats are
 known inventory but are not bookable.
 
+### `POST /auth/register` and `POST /auth/login`
+
+Register with an email and a password of 12-1024 characters, or log in with
+the same credentials. Email addresses are normalized to lowercase. Passwords
+are stored using salted scrypt hashes and are never returned by the API.
+
+```json
+{"email": "you@example.com", "password": "a-long-unique-password"}
+```
+
+Both endpoints return an access token:
+
+```json
+{"accessToken": "...", "tokenType": "bearer", "expiresIn": 3600}
+```
+
+The token is signed with `CINESEAT_AUTH_SECRET`, expires after one hour, and
+must be sent in the `Authorization: Bearer <accessToken>` header. The browser
+keeps it in tab-scoped session storage. Sign in again after it expires.
+
 ### `POST /holds`
 
 Creates a hold and returns HTTP 201. The body must contain only `seatIds`, with
 1-4 unique seat IDs in canonical uppercase form such as `B1`. IDs must be
 available in the database, and all requested seats must pass the affected-row
-integrity and lonely-seat checks.
+integrity and lonely-seat checks. Requires authentication.
 
 ```http
 POST /holds
-X-User-Id: web-example
+Authorization: Bearer <accessToken>
 Content-Type: application/json
 
 {"seatIds": ["B1", "B2"]}
@@ -122,13 +137,15 @@ Content-Type: application/json
 ### `POST /holds/{holdId}/confirm`
 
 Confirms the caller's active, unexpired hold and changes its seats to `SOLD`.
-Returns HTTP 200 with `{"holdId": "...", "status": "CONFIRMED"}`.
+Requires authentication and returns HTTP 200 with
+`{"holdId": "...", "status": "CONFIRMED"}`.
 
 ### `DELETE /holds/{holdId}`
 
 Cancels the caller's active hold and releases its seats to `AVAILABLE`.
-Returns HTTP 204 with no response body. Deleting a hold already cancelled by
-the same caller also returns 204.
+Requires authentication and returns HTTP 204 with no response body. A user
+cannot confirm or cancel another account's hold; attempts return HTTP 403.
+Deleting a hold already cancelled by the same caller also returns 204.
 
 ### Common errors
 
@@ -137,11 +154,66 @@ human-readable `message`.
 
 | HTTP | Meaning |
 | --- | --- |
-| 400 | Missing/invalid user ID, malformed body or IDs, invalid seat count, incomplete row, or a request that would create a lonely seat. |
-| 403 | The hold belongs to another user. |
+| 400 | Invalid credentials payload, malformed body or IDs, invalid seat count, incomplete row, or a request that would create a lonely seat. |
+| 401 | Missing, invalid, or expired bearer token; or invalid login credentials. |
+| 403 | The hold belongs to another account. |
 | 404 | The hold ID is not found. |
 | 409 | A seat is missing or unavailable, the hold is no longer active, or its seats cannot be changed. |
 | 410 | The hold has expired. |
+
+## Configuration and deployment
+
+The backend reads these environment variables:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `CINESEAT_AUTH_SECRET` | Yes | At least 32 bytes of cryptographically random key material used to sign access tokens. |
+| `DATABASE_URL` | No | SQLAlchemy database URL; defaults to `sqlite:///./cineseat.db`. |
+| `CINESEAT_CORS_ORIGINS` | No | Comma-separated exact browser origins allowed for direct cross-origin API calls. Leave unset when using the Vercel proxy. |
+
+Generate a local secret (do not commit it) and run the app:
+
+```powershell
+$env:CINESEAT_AUTH_SECRET = (python -c "import secrets; print(secrets.token_urlsafe(48))")
+python -m uvicorn backend.main:app --reload
+```
+
+The application fails startup if the signing secret is missing or shorter than
+32 bytes. Keep it private and stable across restarts; rotating it invalidates
+all outstanding access tokens. Set `DATABASE_URL` before starting the process
+if the default local database location is not suitable.
+
+### Render backend
+
+`render.yaml` defines a Python web service, a generated signing secret, and a
+persistent disk-backed SQLite database at `/var/data/cineseat.db`. Create the
+service from this Blueprint and retain the disk: ephemeral filesystem storage
+loses the database on redeploy. SQLite is intended for a single Render
+instance; use a managed PostgreSQL database and a matching SQLAlchemy driver
+before scaling to multiple instances. Back up the persistent database.
+
+### Vercel frontend
+
+`vercel.json` publishes the static files in `frontend/` and proxies `/auth`,
+`/seats`, and `/holds` to the Render API. After creating the Render service,
+replace `REPLACE-WITH-RENDER-SERVICE` in all three rewrite destinations with
+its actual service hostname, then import the repository into Vercel and deploy
+the project. The proxy keeps browser API requests same-origin. For a direct
+cross-origin API connection instead, set `CINESEAT_CORS_ORIGINS` on Render to
+the exact Vercel origin (including `https://` and any custom domain).
+
+Do not deploy until the Vercel rewrite hostname has been replaced and the
+Render service has its persistent disk and generated secret. These files
+prepare deployment configuration; no deployment has been performed.
+
+### Existing database note
+
+The `users` table is created on startup without deleting existing seats or
+holds. Previous holds used arbitrary caller-supplied IDs, which cannot be
+securely mapped to registered accounts automatically. Existing holds are not
+claimable through the new authentication system; allow active legacy holds to
+expire before cutover, and handle historical ownership records separately if
+they must be retained for account access.
 
 ## Database schema
 
@@ -154,6 +226,8 @@ non-negative, and status one of `AVAILABLE`, `BROKEN`, `HOLD`, or `SOLD`.
 - **`holds`**: UUID `id` primary key; `user_id`; `status`; `seat_count` (1-4);
   and `expires_at`. Hold statuses are `ACTIVE`, `CONFIRMED`, `CANCELLED`, or
   `EXPIRED`.
+- **`users`**: account `id`; unique, normalized `email`; and a salted scrypt
+  `password_hash`.
 
 The database is the source of current availability after initial seeding.
 New validated seat IDs in `backend/seats.json` are added on startup, while
