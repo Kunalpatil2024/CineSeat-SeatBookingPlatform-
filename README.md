@@ -1,96 +1,181 @@
-# CineSeat-SeatBookingPlatform-
-Theatre Seat Booking System
 # CineSeat
 
-CineSeat is a theatre seat booking application built with FastAPI, SQLite,
-SQLAlchemy, HTML, CSS, JavaScript, and pytest. The API validates the original
-seat layout, maintains its valid inventory in SQLite, and supports temporary
-holds, confirmation, and cancellation.
+CineSeat is a theatre seat-selection and booking demo. Its FastAPI backend
+serves a small HTML/CSS/JavaScript client, validates the source seat layout,
+persists inventory and temporary holds in SQLite, and supports hold,
+confirmation, cancellation, and expiration.
+
+## Features
+
+- Four-row, eight-seat layout (rows A-D) populated from `backend/seats.json`.
+- Validation of seat IDs, row/seat coordinates, prices, and statuses; invalid
+  source records are excluded from the persisted inventory.
+- Live seat availability, selection totals, and prevention of newly isolated
+  available seats when a hold is requested.
+- Holds of 1-4 seats for 120 seconds, with confirmation, cancellation, and
+  automatic release when expiration is processed.
+- Transactional seat claiming to prevent two requests from holding the same
+  available seat.
+- Persistent SQLite inventory; confirmed bookings survive application restarts.
+
+## Technology
+
+- Python, FastAPI, Uvicorn, SQLAlchemy, and SQLite
+- Plain HTML, CSS, and JavaScript
+- pytest and HTTPX for automated tests
+
+Direct Python dependencies are listed in `requirements.txt`.
 
 ## Project layout
 
-### Backend
+- `backend/main.py`: application setup, static frontend mount, and startup
+  database initialization.
+- `backend/routes.py`: REST endpoints and request validation.
+- `backend/database.py`, `backend/models.py`: SQLite configuration and ORM
+  schema.
+- `backend/validation.py`, `backend/seat_service.py`: source layout validation
+  and safe seat access.
+- `backend/hold_service.py`: transactional holds, expiration, confirmation,
+  cancellation, and lonely-seat checks.
+- `backend/seats.json`: original source layout. It is not rewritten by
+  validation; see [DATA_ISSUES.md](DATA_ISSUES.md).
+- `frontend/`: browser interface and styles.
+- `tests/`: API, validation, expiration, lonely-seat, and concurrency tests.
+- [DECISIONS.md](DECISIONS.md): implementation decisions.
+- [AI_USAGE.md](AI_USAGE.md): disclosure of AI assistance.
 
-- `backend/main.py` creates the FastAPI application and mounts the API router.
-- `backend/database.py` configures the SQLite engine, SQLAlchemy model base,
-  and session factory.
-- `backend/models.py` defines the persisted seat and hold records.
-- `backend/routes.py` exposes the seat and hold REST APIs.
-- `backend/seat_service.py` loads the original seat layout and rejects seats
-  that are missing, invalid, or not available before returning bookable seat
-  details.
-- `backend/hold_service.py` transactionally creates, expires, confirms, and
-  cancels seat holds.
-- `backend/validation.py` validates seat identifiers, layout, prices, and
-  statuses without modifying the source dataset; every finding is logged.
-- `backend/seats.json` is the original seat-layout dataset. See
-  [DATA_ISSUES.md](DATA_ISSUES.md) for detected issues and resolutions.
+## Install and run
 
-### Frontend
-
-- `frontend/index.html` provides the seat selection and booking interface.
-- `frontend/style.css` contains responsive theatre and booking styles.
-- `frontend/app.js` renders the seat map and integrates the hold lifecycle.
-
-### Supporting files and directories
-
-- `tests/` contains pytest coverage for seat validation and the REST APIs.
-- `scripts/` is reserved for small project-support scripts when needed.
-- `README.md` documents the project structure and local run instructions.
-- `DECISIONS.md` records initial architecture decisions.
-- `DATA_ISSUES.md` tracks unresolved data questions and assumptions.
-- `AI_USAGE.md` records AI assistance used for this scaffold.
-- `requirements.txt` lists the direct Python dependencies.
-- `.gitignore` excludes local environments, caches, and generated database files.
-
-## Setup and run
-
-From the project root, install dependencies and start the API:
+From the project root, create and activate a virtual environment, install
+dependencies, and run the API:
 
 ```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m uvicorn backend.main:app --reload
 ```
 
-The application is available at `http://127.0.0.1:8000`; interactive API
-documentation is available at `http://127.0.0.1:8000/docs`. The frontend is
-served by the FastAPI application so browser requests use the same origin.
+Open `http://127.0.0.1:8000` for the frontend or
+`http://127.0.0.1:8000/docs` for interactive API documentation. The FastAPI
+application serves the frontend and API from the same origin. On startup it
+creates the database tables and seeds valid seat records from the source
+layout only when the `seats` table is empty. The default database is
+`cineseat.db` in the project working directory. It is persistent and is not
+re-seeded over existing inventory on later startups.
 
-Every API request requires an `X-User-Id` header.
-
-| Method | Path | Behavior |
-| --- | --- | --- |
-| `GET` | `/seats` | Returns validated seats and their current database states. |
-| `POST` | `/holds` | Creates a hold for 1-4 available `seatIds`, expiring in 120 seconds. |
-| `POST` | `/holds/{holdId}/confirm` | Confirms the caller's active hold and marks its seats sold. |
-| `DELETE` | `/holds/{holdId}` | Cancels the caller's active hold and returns HTTP 204. |
-
-On first startup, only seats that pass source-data validation are seeded into an
-empty SQLite database. Well-formed but unknown or unavailable seat IDs receive
-HTTP 409; malformed requests or IDs receive HTTP 400. Hold ownership
-violations receive HTTP 403, and expired holds receive HTTP 410.
-
-Hold creation validates the complete affected row before committing any seat
-changes. A request is rejected if its simulated holds would create a newly
-lonely available seat; a lonely seat that already existed does not block an
-unrelated request. Expiration is checked in UTC on each operation, and expired
-seats are released transactionally.
-
-Concurrent hold requests claim seats with a conditional database update inside
-a transaction. Only seats still marked `AVAILABLE` can be claimed; if any
-requested seat was claimed first, the transaction rolls back and the API
-returns HTTP 409. Requests for distinct seats can both succeed. The concurrency
-tests cover both outcomes, as well as expired-hold release and seat reuse.
-
-The browser displays four rows of eight positions. Only seats returned as valid
-by the API can be selected; absent or malformed positions are shown as broken
-and cannot be booked. A browser-generated `X-User-Id` is saved in local storage
-and reused for seat, hold, confirmation, and cancellation requests. Seat
-availability refreshes every 2.5 seconds, and an active hold shows its expiry
-countdown.
-
-Run tests with:
+Run the automated tests from the project root:
 
 ```powershell
 python -m pytest
 ```
+
+## API
+
+All endpoints require an `X-User-Id` header containing a non-empty value of at
+most 255 characters. The browser generates an ID and keeps it in local
+storage. This header identifies the hold owner; it is not an authentication
+mechanism.
+
+### `GET /seats`
+
+Returns validated persisted seats, ordered by row and seat number. This request
+also processes expired holds.
+
+```http
+GET /seats
+X-User-Id: web-example
+```
+
+```json
+{
+  "seats": [
+    {"id": "B1", "row": "B", "seat": 1, "price": 400.0, "status": "AVAILABLE"}
+  ]
+}
+```
+
+Seat statuses are `AVAILABLE`, `HOLD`, or `SOLD`.
+
+### `POST /holds`
+
+Creates a hold and returns HTTP 201. The body must contain only `seatIds`, with
+1-4 unique seat IDs in canonical uppercase form such as `B1`. IDs must be
+available in the database, and all requested seats must pass the affected-row
+integrity and lonely-seat checks.
+
+```http
+POST /holds
+X-User-Id: web-example
+Content-Type: application/json
+
+{"seatIds": ["B1", "B2"]}
+```
+
+```json
+{"holdId": "8b6f558a-58b6-4b79-bf68-f3db46d429b3", "expiresAt": "2026-12-10T05:00:00Z"}
+```
+
+### `POST /holds/{holdId}/confirm`
+
+Confirms the caller's active, unexpired hold and changes its seats to `SOLD`.
+Returns HTTP 200 with `{"holdId": "...", "status": "CONFIRMED"}`.
+
+### `DELETE /holds/{holdId}`
+
+Cancels the caller's active hold and releases its seats to `AVAILABLE`.
+Returns HTTP 204 with no response body. Deleting a hold already cancelled by
+the same caller also returns 204.
+
+### Common errors
+
+Errors use FastAPI's `detail` object with a machine-readable `code` and
+human-readable `message`.
+
+| HTTP | Meaning |
+| --- | --- |
+| 400 | Missing/invalid user ID, malformed body or IDs, invalid seat count, incomplete row, or a request that would create a lonely seat. |
+| 403 | The hold belongs to another user. |
+| 404 | The hold ID is not found. |
+| 409 | A seat is missing or unavailable, the hold is no longer active, or its seats cannot be changed. |
+| 410 | The hold has expired. |
+
+## Database schema
+
+SQLAlchemy creates two tables in SQLite:
+
+- **`seats`**: `id` primary key; `row`; `seat_number`; `price` (`Numeric`,
+  rupees); `status`; and nullable `hold_id` referencing `holds.id`. The
+  row/seat coordinate is unique. Seat number must be positive, price
+  non-negative, and status one of `AVAILABLE`, `HOLD`, or `SOLD`.
+- **`holds`**: UUID `id` primary key; `user_id`; `status`; `seat_count` (1-4);
+  and `expires_at`. Hold statuses are `ACTIVE`, `CONFIRMED`, `CANCELLED`, or
+  `EXPIRED`.
+
+The database is the source of current availability after initial seeding.
+Changes made to `backend/seats.json` do not overwrite a non-empty database.
+For a fresh local dataset, remove the generated database file only after
+deciding that its persisted bookings can be discarded.
+
+## Booking, expiration, and concurrency
+
+1. The browser retrieves `/seats`, lets the user select up to four available
+   seats, and refreshes availability every 2.5 seconds.
+2. `POST /holds` validates the request and affected row, creates an `ACTIVE`
+   hold, and conditionally changes each requested seat from `AVAILABLE` to
+   `HOLD` in one transaction. If any seat cannot be claimed or a new lonely
+   seat would result, the transaction is rejected and no partial hold remains.
+3. Confirmation changes the held seats to `SOLD` and the hold to `CONFIRMED`.
+   Cancellation changes the hold to `CANCELLED` and releases the seats.
+4. A hold expires 120 seconds after creation. Expiration is evaluated in UTC
+   and processed during seat listing, hold creation, confirmation, and
+   cancellation; there is no separate background expiration worker. Expired
+   holds become `EXPIRED` and their held seats are released. Confirmation
+   after expiry is rejected.
+5. Concurrent requests claim only rows still marked `AVAILABLE`. The
+   transaction that cannot claim all requested seats rolls back and returns
+   HTTP 409. Requests for distinct seats may both succeed.
+
+The source dataset contains validation issues that affect which seats can be
+seeded and held. See [DATA_ISSUES.md](DATA_ISSUES.md) before relying on its
+inventory.

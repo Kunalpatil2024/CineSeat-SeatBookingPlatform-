@@ -1,59 +1,62 @@
 # Seat data validation findings
 
-The original `backend/seats.json` is preserved byte-for-byte. Validation uses
-the expected layout of rows A-D with seats 1-8 in each row. It found 32
-actionable issue instances; each is logged with its source path and resolution.
-Invalid records and every record in a row with an unexpected record count are
-not bookable.
+The original `backend/seats.json` is left unchanged. Validation expects rows
+A-D, with seats 1-8 in each row. Running the current validator reports 32
+issue instances (including multiple reports for the same underlying conflict).
+Invalid records are excluded; rows with an unexpected record count cannot be
+held. Valid individual records from incomplete rows may still appear in the
+seeded inventory, but a hold in that row is rejected until the row is complete
+and consistent.
 
-## Findings and resolutions
+## Findings and recommended resolutions
 
-- **Row A has 9 records instead of 8** (`rows[0]`), despite `seatCount: 8`.
-  Reconcile the extra record after checking the original layout; the declared
-  and actual counts must agree. Seat 3 is duplicated by `A3` and `a3`; the
-  lowercase ID is malformed and both records share the same row/seat number.
-  Verify the physical seat and retain only one uniquely identified record.
-- **Row B has invalid seat numbering and conflicting identifiers.** The
-  `seat` value for `B4` is the string `"4"` rather than a positive integer;
-  no valid seat 4 is present. The final row record has ID `C2` and seat number
-  2, so it conflicts with B2 by position and with C2 by ID, and its ID does
-  not match row B. Confirm the physical seat and correct all fields together.
-  The row is also missing a valid seat 8; restore it only after confirming the
-  source layout.
-- **Row B6 has status `BROKEN`.** This is not a supported status. Verify the
-  seat's actual condition and set an allowed status; do not make it bookable
-  until verified.
-- **Row A5 has a negative price of -500.** Confirm the intended non-negative
-  price in rupees before correcting it.
-- **Row C has 9 records instead of 8** (`rows[2]`), while `seatCount` is 8.
-  Reconcile the record count with the physical layout. C4 appears twice with
-  the same ID and row/seat number; verify which record represents the physical
-  seat before resolving the duplicate.
-- **Row D has 9 records instead of 8** (`rows[3]`), while `seatCount` is 8.
-  Reconcile the record count with the physical layout. Seat 9 is outside the
-  expected range; confirm whether it is an erroneous extra or whether the
-  documented layout should intentionally change. The IDs `D-1` and `" D3 "`
-  are malformed, and seat 6 has a null ID; assign canonical IDs only after
-  verifying the seats.
-- **Row E is unexpected** (`rows[4]`) and declares/contains only 2 seats
-  instead of the expected 8. Confirm whether row E is part of the actual
-  theatre. If not, remove it only through a deliberate source-data update; if
-  it is, update the verified layout expectations and complete its records.
-- **Row B is missing valid seat numbers 4 and 8.** Correct/restore the records
-  only after checking the physical layout; invalid entries are not treated as
-  proof that those seats exist.
+- **Row A has 9 records instead of 8.** The declared count is 8. `A3` and
+  `a3` claim the same position; the lowercase ID is malformed and duplicate
+  detection treats it as the same ID. Verify the physical seat, retain one
+  record, and reconcile the count. `A5` has price `-500`; confirm the intended
+  non-negative rupee price before changing it.
+- **Row B has conflicting and incomplete seat coordinates.** `B4` uses the
+  string `"4"` instead of a positive integer. Its last record has ID `C2` and
+  seat number 2, conflicting with `B2` by position and with row C's `C2` by
+  ID. No valid seats numbered 4 or 8 are present. Verify the physical layout,
+  correct or restore the records, and reconcile the IDs and positions.
+  `B6` has unsupported status `BROKEN`; verify its condition and use a
+  supported status only when its availability is known.
+- **Row C has 9 records instead of 8.** `C4` is duplicated with the same ID
+  and position. Verify which record represents the physical seat and reconcile
+  the count. `C5` has status `HOLD` and a `holdExpiresAt` value in the source.
+  The status itself is accepted, but C5 is currently excluded because of the
+  row's structural validation failure. The importer does not read
+  `holdExpiresAt` or create a corresponding hold record; if the row is
+  corrected and C5 is imported as `HOLD`, it will have no expiring hold and
+  remain unavailable. Before admitting the record, verify whether C5 should
+  be available or sold and correct the source deliberately. This is an
+  importer/data consistency issue, not one of the validator's 32 findings.
+- **Row D has 9 records instead of 8.** Seat 9 is outside the expected range.
+  `D-1` and `" D3 "` are malformed IDs, and seat 6 has a null ID. Confirm the
+  actual layout and IDs, resolve seat 9, then reconcile the count.
+- **Row E is unexpected and incomplete.** It contains 2 seats while the
+  configured layout expects rows A-D with 8 seats per row. Verify whether E
+  belongs in the theatre. If it does, update the explicitly configured layout
+  and provide the complete verified inventory; otherwise remove it only as a
+  deliberate source-data correction.
 
-## Safe normalizations
+Do not infer missing seats or repair ambiguous records from the validation
+output alone. Confirm physical seating and pricing, update the source data
+deliberately, then validate again. The validator logs findings and does not
+rewrite or automatically repair the source file.
 
-These source values are valid alternate formats and are normalized only in
-memory; the JSON file is not rewritten:
+## Accepted in-memory normalizations
 
-- Row A's `A2.price` value `"₹550"` becomes `550` rupees.
-- Row B's `basePrice` string `"400"` becomes `400` rupees.
-- Row B's lowercase `sold` status becomes `SOLD`.
-- Row D's `basePricePaise: 20000` becomes `200` rupees.
+These observed values are normalized for valid fields; normalization does not
+override other errors on the record:
 
-All other status values must normalize to `AVAILABLE`, `SOLD`, or `HOLD`.
-Negative, null, malformed, or ambiguous prices are rejected. No source values
-have been repaired automatically; confirm intended physical seating and pricing
-before applying any data correction.
+- Row A `A2.price` value `"₹550"` becomes 550 rupees.
+- Row B `basePrice` string `"400"` becomes 400 rupees.
+- Row B's lowercase `sold` status normalizes to `SOLD`, although its record is
+  invalid because of its ID/position conflict.
+- Row D `basePricePaise: 20000` becomes 200 rupees.
+
+Prices must be finite and non-negative, and statuses must normalize to
+`AVAILABLE`, `SOLD`, or `HOLD`. A valid price override can be used without a
+row base price. No source values have been repaired automatically.
