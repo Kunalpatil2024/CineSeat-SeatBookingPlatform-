@@ -5,6 +5,9 @@ const SEATS_PER_ROW = 8;
 const MAX_SELECTION = 4;
 const REFRESH_INTERVAL_MS = 2500;
 const ACCESS_TOKEN_STORAGE_KEY = "cineseat.accessToken";
+const API_BASE_URL = typeof window.CINESEAT_API_URL === "string"
+  ? window.CINESEAT_API_URL.replace(/\/+$/, "")
+  : "";
 const TAKEN_STATUSES = new Set(["BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
 const VALID_API_STATUSES = new Set(["AVAILABLE", "BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
 const currency = new Intl.NumberFormat("en-IN", {
@@ -161,7 +164,7 @@ function setAuthenticated(value) {
 async function apiRequest(path, options = {}, requiresAuthentication = true) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
         ...(requiresAuthentication && accessToken
@@ -198,31 +201,32 @@ async function apiRequest(path, options = {}, requiresAuthentication = true) {
     throw new ApiError(response.status, code, apiErrorMessage(response.status, message));
   }
 
-  async function authenticate(path, successMessage) {
-    const credentials = {
-      email: authEmail.value.trim(),
-      password: authPassword.value,
-    };
-    try {
-      const result = await apiRequest(path, {
-        method: "POST",
-        body: JSON.stringify(credentials),
-      }, false);
-      if (typeof result?.accessToken !== "string") {
-        throw new Error("The authentication service returned an invalid response.");
-      }
-      accessToken = result.accessToken;
-      sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
-      authPassword.value = "";
-      setAuthenticated(true);
-      showNotice(successMessage, "success");
-      await refreshSeats();
-      scheduleRefresh();
-    } catch (error) {
-      showNotice(error.message || "Authentication could not be completed.", "error");
-    }
-  }
   return payload;
+}
+
+async function authenticate(path, successMessage) {
+  const credentials = {
+    email: authEmail.value.trim(),
+    password: authPassword.value,
+  };
+  try {
+    const result = await apiRequest(path, {
+      method: "POST",
+      body: JSON.stringify(credentials),
+    }, false);
+    if (typeof result?.accessToken !== "string") {
+      throw new Error("The authentication service returned an invalid response.");
+    }
+    accessToken = result.accessToken;
+    sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
+    authPassword.value = "";
+    setAuthenticated(true);
+    showNotice(successMessage, "success");
+    await refreshSeats();
+    scheduleRefresh();
+  } catch (error) {
+    showNotice(error.message || "Authentication could not be completed.", "error");
+  }
 }
 
 async function refreshSeats() {
