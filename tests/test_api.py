@@ -80,22 +80,29 @@ def test_get_seats_lists_only_valid_database_seats(api):
 
     assert response.status_code == 200
     seats = response.json()["seats"]
-    assert [seat["id"] for seat in seats] == ["B1", "B3", "B5", "B7"]
-    assert all(seat["status"] == "AVAILABLE" for seat in seats)
+    assert [seat["id"] for seat in seats] == [
+        f"{row}{number}"
+        for row in ("A", "B", "C", "D")
+        for number in range(1, 9)
+    ]
+    assert next(seat for seat in seats if seat["id"] == "B6")["status"] == "BROKEN"
+    assert next(seat for seat in seats if seat["id"] == "B8")["status"] == "SOLD"
     assert client.get("/seats").status_code == 400
 
 
-def test_invalid_source_row_cannot_be_held(api):
+def test_valid_source_row_can_be_held(api):
     client, _ = api
 
     response = client.post(
         "/holds",
         headers=_headers(),
-        json={"seatIds": ["B1"]},
+        json={"seatIds": ["A1"]},
     )
 
-    assert response.status_code == 400
-    assert response.json()["detail"]["code"] == "incomplete_row"
+    assert response.status_code == 201
+    assert response.json()["holdId"]
+    states = client.get("/seats", headers=_headers()).json()["seats"]
+    assert next(seat for seat in states if seat["id"] == "A1")["status"] == "HOLD"
 
 
 def test_post_hold_uses_exact_120_second_expiration_and_conflicts(

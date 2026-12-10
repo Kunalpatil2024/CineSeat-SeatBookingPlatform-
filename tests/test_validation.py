@@ -12,7 +12,7 @@ from backend.validation import validate_seat_data
 SEATS_PATH = Path(__file__).parents[1] / "backend" / "seats.json"
 
 
-def test_source_data_is_reported_without_mutation_and_every_issue_is_logged(caplog):
+def test_source_data_is_valid_without_mutation_or_warnings(caplog):
     source_text = SEATS_PATH.read_text(encoding="utf-8")
     data = json.loads(source_text)
     original = copy.deepcopy(data)
@@ -22,44 +22,18 @@ def test_source_data_is_reported_without_mutation_and_every_issue_is_logged(capl
 
     assert data == original
     assert SEATS_PATH.read_text(encoding="utf-8") == source_text
-    assert not report.is_valid
-    issue_codes = {issue.code for issue in report.issues}
-    assert {
-        "seat.id.duplicate",
-        "seat.id.missing",
-        "seat.id.malformed",
-        "seat.id.mismatch",
-        "row.unexpected",
-        "seat.number.duplicate",
-        "seat.number.invalid",
-        "seat.number.missing",
-        "seat.number.unexpected",
-        "price.negative",
-        "seat.status.invalid",
-        "row.seats.unexpected_count",
-    } <= issue_codes
-    assert len(caplog.records) == len(report.issues)
-    assert any(
-        seat.bookable and seat.seat_id == "B1" for seat in report.seats
-    )
-    assert all(
-        not seat.bookable
-        for seat in report.seats
-        if seat.path.startswith(("$.rows[0].", "$.rows[2].", "$.rows[3].", "$.rows[4]."))
-    )
-    assert all(
-        not seat.bookable
-        for seat in report.seats
-        if seat.path in {"$.rows[1].seats[3]", "$.rows[1].seats[5]", "$.rows[1].seats[7]"}
-    )
-    d_row_seat = next(
-        seat for seat in report.seats if seat.path == "$.rows[3].seats[5]"
-    )
-    assert d_row_seat.seat_id is None
-    assert not d_row_seat.bookable
-    assert next(
-        seat for seat in report.seats if seat.path == "$.rows[3].seats[0]"
-    ).normalized_price == Decimal("200")
+    assert report.is_valid
+    assert report.issues == ()
+    assert not caplog.records
+    assert len(report.seats) == 32
+    assert all(seat.valid for seat in report.seats)
+    assert sum(seat.bookable for seat in report.seats) == 29
+    broken_seat = next(seat for seat in report.seats if seat.seat_id == "B6")
+    assert broken_seat.normalized_status == "BROKEN"
+    assert not broken_seat.bookable
+    sold_seat = next(seat for seat in report.seats if seat.seat_id == "B8")
+    assert sold_seat.normalized_status == "SOLD"
+    assert not sold_seat.bookable
 
 
 def test_valid_formats_are_normalized_without_mutating_source():
@@ -237,6 +211,29 @@ def test_service_returns_only_valid_available_seats_and_rejects_missing_seats():
         )
     with pytest.raises(SeatUnavailableError):
         get_bookable_seat(None, data=data)
+
+
+def test_broken_seat_is_valid_inventory_but_not_bookable():
+    report = validate_seat_data(
+        {
+            "rows": [
+                {
+                    "row": "A",
+                    "basePrice": 500,
+                    "seatCount": 2,
+                    "seats": [
+                        {"id": "A1", "seat": 1, "status": "AVAILABLE"},
+                        {"id": "A2", "seat": 2, "status": "BROKEN"},
+                    ],
+                }
+            ]
+        },
+        expected_rows=("A",),
+        expected_seat_count=2,
+    )
+
+    assert report.is_valid
+    assert [seat.bookable for seat in report.seats] == [True, False]
 
 
 def test_seat_level_prices_allow_a_row_without_a_base_price():

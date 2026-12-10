@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 
 EXPECTED_ROWS = ("A", "B", "C", "D")
 EXPECTED_SEAT_COUNT = 8
-VALID_STATUSES = frozenset({"AVAILABLE", "SOLD", "HOLD"})
+VALID_STATUSES = frozenset({"AVAILABLE", "BROKEN", "SOLD", "HOLD"})
 _ROW_PATTERN = re.compile(r"^[A-Z]$")
 _SEAT_ID_PATTERN = re.compile(r"^[A-Z][1-9][0-9]*$")
 _PRICE_PATTERN = re.compile(

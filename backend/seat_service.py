@@ -118,7 +118,7 @@ def get_valid_seats(
             or not isinstance(seat.seat_number, int)
             or not isinstance(seat.normalized_price, Decimal)
             or not isinstance(seat.normalized_status, str)
-            or seat.normalized_status not in {"AVAILABLE", "SOLD", "HOLD"}
+            or seat.normalized_status not in {"AVAILABLE", "BROKEN", "SOLD", "HOLD"}
         ):
             continue
         validated.append(

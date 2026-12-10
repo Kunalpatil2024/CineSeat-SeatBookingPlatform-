@@ -26,7 +26,8 @@ class Seat(Base):
         CheckConstraint("seat_number > 0", name="ck_seat_positive_number"),
         CheckConstraint("price >= 0", name="ck_seat_nonnegative_price"),
         CheckConstraint(
-            "status IN ('AVAILABLE', 'HOLD', 'SOLD')", name="ck_seat_status"
+            "status IN ('AVAILABLE', 'BROKEN', 'HOLD', 'SOLD')",
+            name="ck_seat_status",
         ),
     )
 

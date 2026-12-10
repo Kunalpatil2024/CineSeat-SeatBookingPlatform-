@@ -9,8 +9,9 @@
   on later startups.
 - **Source data is validated rather than silently repaired.** Accepted price
   and status formats may be normalized in memory, but malformed/conflicting
-  records are not bookable. Validation logs issues and does not mutate
-  `backend/seats.json`; see [DATA_ISSUES.md](DATA_ISSUES.md).
+  records are not bookable. `BROKEN` is a valid, unavailable seat status.
+  Validation logs issues and does not mutate `backend/seats.json`; see
+  [DATA_ISSUES.md](DATA_ISSUES.md).
 - **A hold is a persisted, temporary reservation, not a booking.** An active
   hold links one to four seats to a UUID hold record and expires after 120
   seconds. Confirmation marks seats sold; cancellation and expiration release
@@ -25,7 +26,8 @@
   present and consistent.
 - **The demo uses `X-User-Id` for hold ownership.** The browser persists a
   generated identifier in local storage, and the API checks it when changing
-  a hold. This identifies a caller for the demo; it is not user authentication.
+  a hold. This identifies a caller for the demo; it is not user authentication
+  and must not be treated as production authentication.
 
 The application currently has no payment flow or separate authentication
 system. These are not implied by the seat confirmation behavior.

@@ -5,8 +5,8 @@ const SEATS_PER_ROW = 8;
 const MAX_SELECTION = 4;
 const REFRESH_INTERVAL_MS = 2500;
 const USER_ID_STORAGE_KEY = "cineseat.userId";
-const TAKEN_STATUSES = new Set(["HOLD", "HELD", "SOLD", "BOOKED"]);
-const VALID_API_STATUSES = new Set(["AVAILABLE", "HOLD", "HELD", "SOLD", "BOOKED"]);
+const TAKEN_STATUSES = new Set(["BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
+const VALID_API_STATUSES = new Set(["AVAILABLE", "BROKEN", "HOLD", "HELD", "SOLD", "BOOKED"]);
 const currency = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",

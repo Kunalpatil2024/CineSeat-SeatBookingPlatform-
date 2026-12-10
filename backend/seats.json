@@ -9,9 +9,8 @@
         {"id": "A1", "seat": 1, "status": "AVAILABLE"},
         {"id": "A2", "seat": 2, "status": "AVAILABLE", "price": "₹550"},
         {"id": "A3", "seat": 3, "status": "AVAILABLE"},
-        {"id": "a3", "seat": 3, "status": "AVAILABLE"},
         {"id": "A4", "seat": 4, "status": "AVAILABLE"},
-        {"id": "A5", "seat": 5, "status": "AVAILABLE", "price": -500},
+        {"id": "A5", "seat": 5, "status": "AVAILABLE"},
         {"id": "A6", "seat": 6, "status": "AVAILABLE"},
         {"id": "A7", "seat": 7, "status": "SOLD"},
         {"id": "A8", "seat": 8, "status": "AVAILABLE"}
@@ -25,11 +24,11 @@
         {"id": "B1", "seat": 1, "status": "AVAILABLE"},
         {"id": "B2", "seat": 2, "status": "AVAILABLE"},
         {"id": "B3", "seat": 3, "status": "AVAILABLE"},
-        {"id": "B4", "seat": "4", "status": "AVAILABLE"},
+        {"id": "B4", "seat": 4, "status": "AVAILABLE"},
         {"id": "B5", "seat": 5, "status": "AVAILABLE"},
         {"id": "B6", "seat": 6, "status": "BROKEN"},
         {"id": "B7", "seat": 7, "status": "AVAILABLE"},
-        {"id": "C2", "seat": 2, "status": "sold"}
+        {"id": "B8", "seat": 8, "status": "sold"}
       ]
     },
     {
@@ -41,8 +40,7 @@
         {"id": "C2", "seat": 2, "status": "AVAILABLE"},
         {"id": "C3", "seat": 3, "status": "AVAILABLE"},
         {"id": "C4", "seat": 4, "status": "AVAILABLE"},
-        {"id": "C4", "seat": 4, "status": "AVAILABLE", "price": 350},
-        {"id": "C5", "seat": 5, "status": "HOLD", "holdExpiresAt": "2025-11-30T20:05:00+05:30"},
+        {"id": "C5", "seat": 5, "status": "AVAILABLE"},
         {"id": "C6", "seat": 6, "status": "AVAILABLE"},
         {"id": "C7", "seat": 7, "status": "AVAILABLE"},
         {"id": "C8", "seat": 8, "status": "AVAILABLE"}
@@ -53,24 +51,14 @@
       "basePricePaise": 20000,
       "seatCount": 8,
       "seats": [
-        {"id": "D-1", "seat": 1, "status": "AVAILABLE"},
+        {"id": "D1", "seat": 1, "status": "AVAILABLE"},
         {"id": "D2", "seat": 2, "status": "AVAILABLE"},
-        {"id": " D3 ", "seat": 3, "status": "AVAILABLE"},
+        {"id": "D3", "seat": 3, "status": "AVAILABLE"},
         {"id": "D4", "seat": 4, "status": "AVAILABLE"},
         {"id": "D5", "seat": 5, "status": "AVAILABLE"},
-        {"id": null, "seat": 6, "status": "AVAILABLE"},
+        {"id": "D6", "seat": 6, "status": "AVAILABLE"},
         {"id": "D7", "seat": 7, "status": "AVAILABLE"},
-        {"id": "D8", "seat": 8, "status": "AVAILABLE"},
-        {"id": "D9", "seat": 9, "status": "AVAILABLE"}
-      ]
-    },
-    {
-      "row": "E",
-      "basePrice": 1,
-      "seatCount": 2,
-      "seats": [
-        {"id": "E1", "seat": 1, "status": "AVAILABLE"},
-        {"id": "E2", "seat": 2, "status": "AVAILABLE"}
+        {"id": "D8", "seat": 8, "status": "AVAILABLE"}
       ]
     }
   ]

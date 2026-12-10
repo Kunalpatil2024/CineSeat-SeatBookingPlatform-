@@ -10,6 +10,7 @@ confirmation, cancellation, and expiration.
 - Four-row, eight-seat layout (rows A-D) populated from `backend/seats.json`.
 - Validation of seat IDs, row/seat coordinates, prices, and statuses; invalid
   source records are excluded from the persisted inventory.
+- Broken seats remain visible as unavailable inventory and cannot be held.
 - Live seat availability, selection totals, and prevention of newly isolated
   available seats when a hold is requested.
 - Holds of 1-4 seats for 120 seconds, with confirmation, cancellation, and
@@ -59,10 +60,11 @@ python -m uvicorn backend.main:app --reload
 Open `http://127.0.0.1:8000` for the frontend or
 `http://127.0.0.1:8000/docs` for interactive API documentation. The FastAPI
 application serves the frontend and API from the same origin. On startup it
-creates the database tables and seeds valid seat records from the source
-layout only when the `seats` table is empty. The default database is
-`cineseat.db` in the project working directory. It is persistent and is not
-re-seeded over existing inventory on later startups.
+creates the database tables and adds validated seat IDs missing from the
+source-backed inventory without overwriting existing seat states or deleting
+records. The default database is `cineseat.db` in the project working
+directory. Existing SQLite databases are migrated to accept the `BROKEN` seat
+status.
 
 Run the automated tests from the project root:
 
@@ -95,7 +97,8 @@ X-User-Id: web-example
 }
 ```
 
-Seat statuses are `AVAILABLE`, `HOLD`, or `SOLD`.
+Seat statuses are `AVAILABLE`, `BROKEN`, `HOLD`, or `SOLD`. `BROKEN` seats are
+known inventory but are not bookable.
 
 ### `POST /holds`
 
@@ -145,17 +148,18 @@ human-readable `message`.
 SQLAlchemy creates two tables in SQLite:
 
 - **`seats`**: `id` primary key; `row`; `seat_number`; `price` (`Numeric`,
-  rupees); `status`; and nullable `hold_id` referencing `holds.id`. The
+rupees); `status`; and nullable `hold_id` referencing `holds.id`. The
   row/seat coordinate is unique. Seat number must be positive, price
-  non-negative, and status one of `AVAILABLE`, `HOLD`, or `SOLD`.
+non-negative, and status one of `AVAILABLE`, `BROKEN`, `HOLD`, or `SOLD`.
 - **`holds`**: UUID `id` primary key; `user_id`; `status`; `seat_count` (1-4);
   and `expires_at`. Hold statuses are `ACTIVE`, `CONFIRMED`, `CANCELLED`, or
   `EXPIRED`.
 
 The database is the source of current availability after initial seeding.
-Changes made to `backend/seats.json` do not overwrite a non-empty database.
-For a fresh local dataset, remove the generated database file only after
-deciding that its persisted bookings can be discarded.
+New validated seat IDs in `backend/seats.json` are added on startup, while
+existing seat states and records are preserved. The frontend calls relative
+API paths from the same FastAPI origin, so a separate API base URL and CORS
+configuration are not required for the bundled client.
 
 ## Booking, expiration, and concurrency
 

@@ -50,6 +50,74 @@ def _insert_complete_row(session: Session) -> None:
     session.commit()
 
 
+def test_seed_seats_fills_partial_inventory_without_overwriting_existing_state(
+    session_factory,
+):
+    factory, _ = session_factory
+    with factory() as session:
+        existing_seat = session.get(Seat, "A1")
+        existing_seat.status = "SOLD"
+        existing_seat.price = 777
+        session.commit()
+
+    with factory() as session:
+        seed_seats(session)
+
+    with factory() as session:
+        seats = {seat.id: seat for seat in session.scalars(select(Seat)).all()}
+
+    assert len(seats) == 32
+    assert seats["A1"].status == "SOLD"
+    assert seats["A1"].price == 777
+    assert seats["B6"].status == "BROKEN"
+    assert seats["D8"].status == "AVAILABLE"
+
+
+def test_create_tables_migrates_existing_seat_status_constraint():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            CREATE TABLE seats (
+                id VARCHAR(8) NOT NULL PRIMARY KEY,
+                row VARCHAR(1) NOT NULL,
+                seat_number INTEGER NOT NULL,
+                price NUMERIC(10, 2) NOT NULL,
+                status VARCHAR(16) NOT NULL,
+                hold_id VARCHAR(36),
+                UNIQUE (row, seat_number),
+                CHECK (seat_number > 0),
+                CHECK (price >= 0),
+                CHECK (status IN ('AVAILABLE', 'HOLD', 'SOLD'))
+            )
+            """
+        )
+        connection.exec_driver_sql(
+            """
+            INSERT INTO seats (id, row, seat_number, price, status)
+            VALUES ('B1', 'B', 1, 400, 'AVAILABLE')
+            """
+        )
+
+    create_tables(engine)
+
+    with Session(engine) as session:
+        session.add(
+            Seat(
+                id="B6",
+                row="B",
+                seat_number=6,
+                price=400,
+                status="BROKEN",
+            )
+        )
+        session.commit()
+        assert session.get(Seat, "B1").status == "AVAILABLE"
+        assert session.get(Seat, "B6").status == "BROKEN"
+
+    engine.dispose()
+
+
 def _statuses(factory: sessionmaker) -> dict[str, str]:
     with factory() as session:
         seats = session.scalars(select(Seat).order_by(Seat.seat_number)).all()

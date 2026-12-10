@@ -16,7 +16,7 @@ from backend.validation import EXPECTED_ROWS, EXPECTED_SEAT_COUNT
 
 HOLD_DURATION = timedelta(seconds=120)
 _SEAT_ID_PATTERN = re.compile(r"^[A-Z][1-9][0-9]*$")
-_TAKEN_STATUSES = frozenset({"HOLD", "SOLD", "HELD", "BOOKED"})
+_TAKEN_STATUSES = frozenset({"BROKEN", "HOLD", "SOLD", "HELD", "BOOKED"})
 
 
 class HoldServiceError(Exception):
@@ -43,13 +43,13 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def seed_seats(session: Session) -> None:
-    """Populate an empty database from valid source records, without edits."""
-    has_seats = session.execute(select(Seat.id).limit(1)).first() is not None
+    """Add validated source seats that are missing from the database."""
+    existing_ids = set(session.scalars(select(Seat.id)))
     session.rollback()
-    if has_seats:
-        return
 
     for seat in get_valid_seats():
+        if seat.seat_id in existing_ids:
+            continue
         session.add(
             Seat(
                 id=seat.seat_id,

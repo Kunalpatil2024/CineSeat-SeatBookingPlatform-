@@ -1,62 +1,36 @@
-# Seat data validation findings
+# Seat data validation
 
-The original `backend/seats.json` is left unchanged. Validation expects rows
-A-D, with seats 1-8 in each row. Running the current validator reports 32
-issue instances (including multiple reports for the same underlying conflict).
-Invalid records are excluded; rows with an unexpected record count cannot be
-held. Valid individual records from incomplete rows may still appear in the
-seeded inventory, but a hold in that row is rejected until the row is complete
-and consistent.
+The default `backend/seats.json` now validates against the configured layout:
+rows A-D with seats 1-8 in each row. The validator reports no issues, and all
+32 canonical seat IDs are loaded. The file is preserved as the source inventory
+and is not rewritten automatically.
 
-## Findings and recommended resolutions
+## Corrections made
 
-- **Row A has 9 records instead of 8.** The declared count is 8. `A3` and
-  `a3` claim the same position; the lowercase ID is malformed and duplicate
-  detection treats it as the same ID. Verify the physical seat, retain one
-  record, and reconcile the count. `A5` has price `-500`; confirm the intended
-  non-negative rupee price before changing it.
-- **Row B has conflicting and incomplete seat coordinates.** `B4` uses the
-  string `"4"` instead of a positive integer. Its last record has ID `C2` and
-  seat number 2, conflicting with `B2` by position and with row C's `C2` by
-  ID. No valid seats numbered 4 or 8 are present. Verify the physical layout,
-  correct or restore the records, and reconcile the IDs and positions.
-  `B6` has unsupported status `BROKEN`; verify its condition and use a
-  supported status only when its availability is known.
-- **Row C has 9 records instead of 8.** `C4` is duplicated with the same ID
-  and position. Verify which record represents the physical seat and reconcile
-  the count. `C5` has status `HOLD` and a `holdExpiresAt` value in the source.
-  The status itself is accepted, but C5 is currently excluded because of the
-  row's structural validation failure. The importer does not read
-  `holdExpiresAt` or create a corresponding hold record; if the row is
-  corrected and C5 is imported as `HOLD`, it will have no expiring hold and
-  remain unavailable. Before admitting the record, verify whether C5 should
-  be available or sold and correct the source deliberately. This is an
-  importer/data consistency issue, not one of the validator's 32 findings.
-- **Row D has 9 records instead of 8.** Seat 9 is outside the expected range.
-  `D-1` and `" D3 "` are malformed IDs, and seat 6 has a null ID. Confirm the
-  actual layout and IDs, resolve seat 9, then reconcile the count.
-- **Row E is unexpected and incomplete.** It contains 2 seats while the
-  configured layout expects rows A-D with 8 seats per row. Verify whether E
-  belongs in the theatre. If it does, update the explicitly configured layout
-  and provide the complete verified inventory; otherwise remove it only as a
-  deliberate source-data correction.
+- Removed the duplicate A3 record and removed A5's negative price override so
+  it uses row A's valid base price.
+- Corrected B4's seat number to an integer and corrected the final row B
+  record from conflicting C2/seat 2 to B8/seat 8.
+- Kept B6's source status `BROKEN`; it is now an accepted, visible,
+  unavailable status and cannot be held.
+- Removed the duplicate C4 record, retaining the canonical first record.
+  Changed C5 from a source hold whose `holdExpiresAt` was already past to
+  `AVAILABLE`; source hold timestamps are not imported as active database
+  holds.
+- Corrected row D's malformed IDs to match its row and seat numbers and
+  removed seat 9, which is outside the configured layout.
+- Removed row E because the configured theatre layout is rows A-D only.
 
-Do not infer missing seats or repair ambiguous records from the validation
-output alone. Confirm physical seating and pricing, update the source data
-deliberately, then validate again. The validator logs findings and does not
-rewrite or automatically repair the source file.
+The sample inventory currently contains 29 available seats, two sold seats
+(A7 and B8), and one broken seat (B6). Changing these statuses or prices for a
+real theatre should be based on verified venue data.
 
-## Accepted in-memory normalizations
+## Database initialization
 
-These observed values are normalized for valid fields; normalization does not
-override other errors on the record:
+At startup, the application inserts validated seat IDs that are missing from
+SQLite. It does not overwrite existing seat states or delete existing rows, so
+prior bookings remain intact. SQLite databases with the earlier seat-status
+constraint are migrated to allow `BROKEN`.
 
-- Row A `A2.price` value `"₹550"` becomes 550 rupees.
-- Row B `basePrice` string `"400"` becomes 400 rupees.
-- Row B's lowercase `sold` status normalizes to `SOLD`, although its record is
-  invalid because of its ID/position conflict.
-- Row D `basePricePaise: 20000` becomes 200 rupees.
-
-Prices must be finite and non-negative, and statuses must normalize to
-`AVAILABLE`, `SOLD`, or `HOLD`. A valid price override can be used without a
-row base price. No source values have been repaired automatically.
+The API and frontend treat `BROKEN` as unavailable. Only `AVAILABLE` seats can
+be held; `HOLD` and `SOLD` retain their existing booking meanings.
