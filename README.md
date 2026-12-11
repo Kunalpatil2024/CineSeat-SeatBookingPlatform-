@@ -1,9 +1,9 @@
 # CineSeat
 
-CineSeat is a theatre seat-selection and booking demo. Its FastAPI backend
-serves a small HTML/CSS/JavaScript client, validates the source seat layout,
-persists inventory and temporary holds in SQLite, and supports hold,
-confirmation, cancellation, and expiration.
+CineSeat is a theatre seat-selection and booking application. FastAPI serves
+the REST API and a responsive HTML/CSS/JavaScript client locally. In
+production, the frontend can be deployed separately to Vercel and configured
+to call the Render-hosted API.
 
 ## Features
 
@@ -17,23 +17,31 @@ confirmation, cancellation, and expiration.
   automatic release when expiration is processed.
 - Transactional seat claiming to prevent two requests from holding the same
   available seat.
-- Persistent SQLite inventory; confirmed bookings survive application restarts.
+- SQLite persistence for local development and Supabase PostgreSQL for
+  production.
+- Repeatable, dry-run-first migration of users, holds, and seat state from
+  SQLite to PostgreSQL.
+- Email/password registration with scrypt password hashes and signed bearer
+  tokens.
+- A database-backed `/health` endpoint for deployment health checks.
 
 ## Technology
 
-- Python, FastAPI, Uvicorn, SQLAlchemy, and SQLite
+- Python, FastAPI, Uvicorn, SQLAlchemy, SQLite, PostgreSQL, and psycopg 3
 - Plain HTML, CSS, and JavaScript
+- Node.js build script for the static Vercel frontend (no frontend packages)
 - pytest and HTTPX for automated tests
 
 Direct Python dependencies are listed in `requirements.txt`.
 
 ## Project layout
 
-- `backend/main.py`: application setup, static frontend mount, and startup
-  database initialization.
+- `backend/main.py`: application setup, CORS/security headers, static frontend
+  mount, and startup database initialization.
+- `backend/auth.py`: password hashing and signed access token helpers.
 - `backend/routes.py`: REST endpoints and request validation.
-- `backend/database.py`, `backend/models.py`: SQLite configuration and ORM
-  schema.
+- `backend/database.py`, `backend/models.py`: SQLite/PostgreSQL connection
+  setup and ORM schema.
 - `backend/validation.py`, `backend/seat_service.py`: source layout validation
   and safe seat access.
 - `backend/hold_service.py`: transactional holds, expiration, confirmation,
@@ -41,6 +49,10 @@ Direct Python dependencies are listed in `requirements.txt`.
 - `backend/seats.json`: original source layout. It is not rewritten by
   validation; see [DATA_ISSUES.md](DATA_ISSUES.md).
 - `frontend/`: browser interface and styles.
+- `scripts/build-frontend.mjs`: builds the Vercel static site and injects its
+  environment-configured API origin.
+- `scripts/migrate_sqlite_to_postgres.py`: dry-run-first SQLite-to-PostgreSQL
+  data copy.
 - `tests/`: API, validation, expiration, lonely-seat, and concurrency tests.
 - [DECISIONS.md](DECISIONS.md): implementation decisions.
 - [AI_USAGE.md](AI_USAGE.md): disclosure of AI assistance.
@@ -48,7 +60,7 @@ Direct Python dependencies are listed in `requirements.txt`.
 ## Install and run
 
 From the project root, create and activate a virtual environment, install
-dependencies, and run the API:
+dependencies, generate a development-only signing key, and run the API:
 
 ```powershell
 py -m venv .venv
@@ -58,20 +70,27 @@ $env:CINESEAT_AUTH_SECRET = (python -c "import secrets; print(secrets.token_urls
 python -m uvicorn backend.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000` for the frontend or
-`http://127.0.0.1:8000/docs` for interactive API documentation. The FastAPI
-application serves the frontend and API from the same origin. On startup it
-creates the database tables and adds validated seat IDs missing from the
-source-backed inventory without overwriting existing seat states or deleting
-records. The default database is `cineseat.db` in the project working
-directory. Existing SQLite databases are migrated to accept the `BROKEN` seat
-status.
+Open `http://127.0.0.1:8000` for the frontend, `/docs` for interactive API
+documentation, or `/health` for the database readiness check. The FastAPI
+application serves the local frontend and API from the same origin. The
+frontend's `config.js` defaults to relative API paths locally.
+
+On startup the backend validates its auth key, creates missing database
+tables, migrates older SQLite seat constraints, and adds validated seat IDs
+without overwriting existing seat states. The default database is
+`cineseat.db` in the project working directory. To use a non-default database,
+set `DATABASE_URL` before starting Uvicorn. PostgreSQL URLs use psycopg 3 and
+disable automatic prepared statements for Supabase pooler compatibility.
 
 Run the automated tests from the project root:
 
 ```powershell
 python -m pytest
 ```
+
+For a separate frontend build, set `CINESEAT_API_URL` to the HTTPS origin of a
+running CineSeat API and run `npm run build`. The generated static site is
+written to `dist/`; it contains no backend secret.
 
 ## Authentication and API
 
@@ -115,6 +134,13 @@ Both endpoints return an access token:
 The token is signed with `CINESEAT_AUTH_SECRET`, expires after one hour, and
 must be sent in the `Authorization: Bearer <accessToken>` header. The browser
 keeps it in tab-scoped session storage. Sign in again after it expires.
+Authentication responses use `Cache-Control: no-store`.
+
+### `GET /health`
+
+Public readiness endpoint used by Render. It checks that the configured
+database is reachable and returns `{"status": "ok"}` on success, or a generic
+503 response without leaking database details.
 
 ### `POST /holds`
 
@@ -164,13 +190,18 @@ human-readable `message`.
 
 ## Configuration and deployment
 
-The backend reads these environment variables:
+The backend and deployment build read these environment variables. A blank
+names-only template is available in [.env.example](.env.example); the app does
+not load that file automatically.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `CINESEAT_AUTH_SECRET` | Yes | At least 32 bytes of cryptographically random key material used to sign access tokens. |
-| `DATABASE_URL` | No | SQLAlchemy database URL; defaults to `sqlite:///./cineseat.db`. |
-| `CINESEAT_CORS_ORIGINS` | No | Comma-separated exact browser origins allowed for direct cross-origin API calls. Leave unset when using the Vercel proxy. |
+| `CINESEAT_AUTH_SECRET` | Yes | At least 32 bytes of cryptographically random key material used to sign access tokens. Never expose it to Vercel or frontend code. |
+| `CINESEAT_ENV` | No locally; Render sets `production` | Prevents production startup from silently falling back to SQLite. |
+| `DATABASE_URL` | Required on Render | SQLAlchemy URL. Local default is `sqlite:///./cineseat.db`; production uses the Supabase PostgreSQL URL with SSL. |
+| `CINESEAT_CORS_ORIGINS` | Production | Comma-separated exact frontend origins, e.g. `https://<your-vercel-domain>`. Wildcards are rejected. |
+| `CINESEAT_API_URL` | Vercel build | HTTPS origin of the Render API; injected into the built frontend. This is a public URL, not a secret. |
+| `SQLITE_SOURCE_URL` | One-time migration | SQLite URL to copy; defaults to `sqlite:///./cineseat.db`. Not used by the running API. |
 
 Generate a local secret (do not commit it) and run the app:
 
@@ -181,31 +212,98 @@ python -m uvicorn backend.main:app --reload
 
 The application fails startup if the signing secret is missing or shorter than
 32 bytes. Keep it private and stable across restarts; rotating it invalidates
-all outstanding access tokens. Set `DATABASE_URL` before starting the process
-if the default local database location is not suitable.
+all outstanding access tokens. `CINESEAT_ENV=production` requires a PostgreSQL
+`DATABASE_URL`; PostgreSQL connections require SSL and use psycopg 3 with
+automatic prepared statements disabled. `PORT` is supplied by Render. If
+`CINESEAT_ENV` is unset locally, the app defaults to SQLite.
+
+### SQLite-to-Supabase migration
+
+The migration script copies `users`, `holds`, and `seats` in foreign-key-safe
+order. It preserves IDs, password hashes, seat states, and hold expirations.
+The default invocation is read-only and prints a dry-run plan. Existing
+destination rows are never overwritten: identical rows are skipped, while a
+different row with the same primary key stops the migration. `--apply` creates
+missing tables and inserts all pending rows in one transaction; rerunning it
+is safe.
+
+1. Back up the SQLite database and stop the local app so bookings do not change
+   during the copy.
+2. In Supabase, create a project and use **Connect** to obtain a PostgreSQL
+   connection string. For a persistent Render service on an IPv4-only network,
+   choose the **Session pooler**; use a direct connection if the service can
+   reach Supabase over IPv6 (or the project has IPv4 enabled). Use the exact
+   dashboard-provided host, port, and username, and require SSL. The session
+   pooler URL has the form
+   `postgresql://<pooler-user>:<password>@<pooler-host>:5432/postgres?sslmode=require`.
+   Keep the real URL private and URL-encode special characters in credentials.
+   See Supabase's
+   [connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres).
+3. Set the source and destination only in the local shell:
+
+   ```powershell
+   $env:SQLITE_SOURCE_URL = "sqlite:///./cineseat.db"
+   $env:DATABASE_URL = "<Supabase PostgreSQL connection URL>"
+   python .\scripts\migrate_sqlite_to_postgres.py
+   python .\scripts\migrate_sqlite_to_postgres.py --apply
+   ```
+
+4. Verify the reported row counts and booking/seat states in Supabase before
+   switching the Render service to this `DATABASE_URL`. Do not start the
+   production app against a seeded/empty target before migration: the app
+   seeds missing seats at startup, and the migration intentionally refuses to
+   overwrite conflicting destination state.
+
+The script does not delete or modify the SQLite source. A data migration is
+not a continuous sync; take the source app offline for the final copy and
+retain the source backup until production data is verified. Legacy holds
+whose user IDs predate account authentication remain in the database, but
+cannot be claimed by an unrelated authenticated account.
 
 ### Render backend
 
-`render.yaml` defines a Python web service, a generated signing secret, and a
-persistent disk-backed SQLite database at `/var/data/cineseat.db`. Create the
-service from this Blueprint and retain the disk: ephemeral filesystem storage
-loses the database on redeploy. SQLite is intended for a single Render
-instance; use a managed PostgreSQL database and a matching SQLAlchemy driver
-before scaling to multiple instances. Back up the persistent database.
+`render.yaml` defines a Python web service, `uvicorn backend.main:app
+--host 0.0.0.0 --port $PORT`, `/health` check, generated auth secret,
+`CINESEAT_ENV=production`, and manual `DATABASE_URL` and CORS values.
+Automatic deploys are disabled. Create the Render service from the Blueprint
+and set `DATABASE_URL` to the SSL-enabled Supabase URL. Use the Supabase
+Session pooler for an IPv4-only Render service, or the direct connection when
+Render can reach the project's IPv6 endpoint. Render's filesystem is not used
+for production data; Supabase provides durable storage, so no Render disk is
+required.
+
+Render's environment variables must include `CINESEAT_AUTH_SECRET`,
+`DATABASE_URL`, and `CINESEAT_CORS_ORIGINS`. The secret is generated by the
+Blueprint. Use the actual Vercel origin for CORS, without a trailing slash,
+comma-separated if multiple trusted frontend origins are needed. Auth uses
+bearer tokens rather than cookies, so CORS allows `Authorization` and
+`Content-Type` headers without enabling credentialed cross-origin requests.
 
 ### Vercel frontend
 
-`vercel.json` publishes the static files in `frontend/` and proxies `/auth`,
-`/seats`, and `/holds` to the Render API. After creating the Render service,
-replace `REPLACE-WITH-RENDER-SERVICE` in all three rewrite destinations with
-its actual service hostname, then import the repository into Vercel and deploy
-the project. The proxy keeps browser API requests same-origin. For a direct
-cross-origin API connection instead, set `CINESEAT_CORS_ORIGINS` on Render to
-the exact Vercel origin (including `https://` and any custom domain).
+`vercel.json` runs `npm run build` and publishes `dist/`. Set the Vercel
+environment variable `CINESEAT_API_URL` to the actual HTTPS origin of the
+Render service before building. The build validates the origin and embeds
+only that public API address in `dist/config.js`; it does not include
+credentials. The browser calls Render directly, so configure
+`CINESEAT_CORS_ORIGINS` on Render to the exact deployed Vercel origin.
 
-Do not deploy until the Vercel rewrite hostname has been replaced and the
-Render service has its persistent disk and generated secret. These files
-prepare deployment configuration; no deployment has been performed.
+### Deployment sequence and live URLs
+
+1. Create a Supabase project and complete the SQLite migration above.
+2. Manually create the Render service from `render.yaml`; set its
+   `DATABASE_URL` to the migrated Supabase URL and confirm the generated
+   `CINESEAT_AUTH_SECRET`.
+3. After Render is live, copy its actual HTTPS service origin into Vercel's
+   `CINESEAT_API_URL` environment variable.
+4. Deploy the Vercel project manually. Copy the actual Vercel origin into
+   Render's `CINESEAT_CORS_ORIGINS` and restart/redeploy the backend.
+5. Verify the Vercel URL, `GET /health`, registration/login, seat refresh,
+   hold, confirmation, and cancellation before announcing the deployment.
+
+No Render or Vercel deployment has been performed, so no live application URLs
+are available yet. Do not treat the documentation's local URLs as production
+URLs.
 
 ### Existing database note
 
@@ -218,7 +316,7 @@ they must be retained for account access.
 
 ## Database schema
 
-SQLAlchemy creates two tables in SQLite:
+SQLAlchemy creates three tables in SQLite or PostgreSQL:
 
 - **`seats`**: `id` primary key; `row`; `seat_number`; `price` (`Numeric`,
 rupees); `status`; and nullable `hold_id` referencing `holds.id`. The
@@ -230,11 +328,16 @@ non-negative, and status one of `AVAILABLE`, `BROKEN`, `HOLD`, or `SOLD`.
 - **`users`**: account `id`; unique, normalized `email`; and a salted scrypt
   `password_hash`.
 
-The database is the source of current availability after initial seeding.
-New validated seat IDs in `backend/seats.json` are added on startup, while
-existing seat states and records are preserved. The frontend calls relative
-API paths from the same FastAPI origin, so a separate API base URL and CORS
-configuration are not required for the bundled client.
+The selected database is the source of current availability after initial
+seeding. New validated seat IDs in `backend/seats.json` are added on startup,
+while existing seat states and records are preserved. SQLite remains the local
+default; Render uses Supabase PostgreSQL through `DATABASE_URL`. The frontend
+calls relative API paths locally. Its Vercel build uses `CINESEAT_API_URL`
+and requires the backend's exact-origin CORS allowlist.
+
+Startup creates missing tables, but the project does not yet include a general
+schema migration framework. Future schema changes to an existing production
+database require an explicit compatible migration.
 
 ## Booking, expiration, and concurrency
 
@@ -258,3 +361,19 @@ configuration are not required for the bundled client.
 The source dataset contains validation issues that affect which seats can be
 seeded and held. See [DATA_ISSUES.md](DATA_ISSUES.md) before relying on its
 inventory.
+
+
+## Deployment Status and Known Issues
+
+### Completed
+- Backend successfully deployed on Render.
+- Public GitHub repository available.
+- Frontend build successfully completed on Vercel.
+
+### Known Issue
+The Vercel frontend is currently experiencing a connectivity issue when communicating with the Render backend. Login and registration requests are not working as expected.
+
+### Intended Approach
+The remaining issue involves investigating the frontend-backend integration, including API configuration and CORS settings. The deployment will be retested after resolving the issue.
+
+The project is submitted in its current state, with the remaining issue documented transparently.

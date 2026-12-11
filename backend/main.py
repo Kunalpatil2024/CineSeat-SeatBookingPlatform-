@@ -33,13 +33,16 @@ def wrap_with_cors(application: ASGIApp, origins: list[str]) -> CORSMiddleware:
         )
 
     return CORSMiddleware(
-        app=application,
-        allow_origins=origins,
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
-        allow_credentials=False,
-    )
-
+    app=application,
+    allow_origins=origins,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-User-Id",
+    ],
+    allow_credentials=False,
+)
 
 allowed_origins = parse_cors_origins(os.environ.get("CINESEAT_CORS_ORIGINS"))
 fastapi_app = FastAPI(title="CineSeat", debug=False)
